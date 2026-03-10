@@ -437,4 +437,24 @@ router.post('/reset', (_req: Request, res: Response) => {
   res.json({ success: true });
 });
 
+// ── Integration config — surfaces .env values to the UI ──
+router.get('/config/integrations', (_req: Request, res: Response) => {
+  res.json({
+    roboflow: {
+      apiKey: process.env.ROBOFLOW_API_KEY || '',
+      modelId: process.env.ROBOFLOW_MODEL_ID || '',
+      classifierModelId: process.env.ROBOFLOW_CLASSIFIER_MODEL_ID || '',
+      workspace: process.env.ROBOFLOW_WORKSPACE || '',
+      spinApiKey: process.env.ROBOFLOW_SPIN_API_KEY || '',
+      spinModelId: process.env.ROBOFLOW_SPIN_MODEL_ID || '',
+    },
+    midscene: {
+      hasApiKey: !!process.env.MIDSCENE_MODEL_API_KEY,
+      modelName: process.env.MIDSCENE_MODEL_NAME || '',
+      modelFamily: process.env.MIDSCENE_MODEL_FAMILY || '',
+      baseUrl: process.env.MIDSCENE_MODEL_BASE_URL || '',
+    },
+  });
+});
+
 export { router as apiRouter };

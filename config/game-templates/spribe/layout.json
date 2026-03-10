@@ -1,0 +1,48 @@
+{
+  "provider": "spribe",
+  "displayName": "Spribe",
+  "description": "Spribe games (Aviator, etc.) have a unique layout. The flight/crash area is top-center, bet controls are at center-bottom with one or two bet panels side-by-side, and the cash-out button replaces the bet button during a round.",
+  "regions": {
+    "spin": {
+      "x0Pct": 0.10,
+      "y0Pct": 0.60,
+      "x1Pct": 0.90,
+      "y1Pct": 0.998
+    },
+    "bet": {
+      "x0Pct": 0.05,
+      "y0Pct": 0.60,
+      "x1Pct": 0.50,
+      "y1Pct": 0.998
+    },
+    "menu": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.0,
+      "x1Pct": 0.15,
+      "y1Pct": 0.10
+    },
+    "paytable": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.0,
+      "x1Pct": 0.20,
+      "y1Pct": 0.15
+    },
+    "autoSpin": {
+      "x0Pct": 0.05,
+      "y0Pct": 0.55,
+      "x1Pct": 0.50,
+      "y1Pct": 0.70
+    },
+    "balance": {
+      "x0Pct": 0.60,
+      "y0Pct": 0.0,
+      "x1Pct": 0.998,
+      "y1Pct": 0.10
+    }
+  },
+  "matchThresholds": {
+    "maxScore": 0.24,
+    "relaxedMaxScore": 0.30
+  },
+  "scales": [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4]
+}

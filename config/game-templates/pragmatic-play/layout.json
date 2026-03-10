@@ -1,0 +1,48 @@
+{
+  "provider": "pragmatic-play",
+  "displayName": "Pragmatic Play",
+  "description": "Pragmatic Play slots use a horizontal bottom bar. Spin button at center-bottom-right. Bet and turbo controls flanking the spin. Info/hamburger at bottom-left.",
+  "regions": {
+    "spin": {
+      "x0Pct": 0.42,
+      "y0Pct": 0.84,
+      "x1Pct": 0.60,
+      "y1Pct": 0.998
+    },
+    "bet": {
+      "x0Pct": 0.15,
+      "y0Pct": 0.84,
+      "x1Pct": 0.42,
+      "y1Pct": 0.998
+    },
+    "menu": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.84,
+      "x1Pct": 0.15,
+      "y1Pct": 0.998
+    },
+    "paytable": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.84,
+      "x1Pct": 0.20,
+      "y1Pct": 0.998
+    },
+    "autoSpin": {
+      "x0Pct": 0.60,
+      "y0Pct": 0.84,
+      "x1Pct": 0.80,
+      "y1Pct": 0.998
+    },
+    "balance": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.88,
+      "x1Pct": 0.35,
+      "y1Pct": 0.998
+    }
+  },
+  "matchThresholds": {
+    "maxScore": 0.20,
+    "relaxedMaxScore": 0.26
+  },
+  "scales": [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+}

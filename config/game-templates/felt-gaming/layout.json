@@ -1,0 +1,48 @@
+{
+  "provider": "felt-gaming",
+  "displayName": "Felt Gaming",
+  "description": "Felt Gaming table games (baccarat, etc.) use a top-down table view with controls at the bottom. Bet areas in the center of the table, deal/action buttons at bottom-center, and chip selector at bottom-left.",
+  "regions": {
+    "spin": {
+      "x0Pct": 0.40,
+      "y0Pct": 0.82,
+      "x1Pct": 0.65,
+      "y1Pct": 0.998
+    },
+    "bet": {
+      "x0Pct": 0.15,
+      "y0Pct": 0.50,
+      "x1Pct": 0.85,
+      "y1Pct": 0.85
+    },
+    "menu": {
+      "x0Pct": 0.85,
+      "y0Pct": 0.0,
+      "x1Pct": 0.998,
+      "y1Pct": 0.12
+    },
+    "paytable": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.0,
+      "x1Pct": 0.15,
+      "y1Pct": 0.12
+    },
+    "autoSpin": {
+      "x0Pct": 0.60,
+      "y0Pct": 0.85,
+      "x1Pct": 0.80,
+      "y1Pct": 0.998
+    },
+    "balance": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.90,
+      "x1Pct": 0.25,
+      "y1Pct": 0.998
+    }
+  },
+  "matchThresholds": {
+    "maxScore": 0.22,
+    "relaxedMaxScore": 0.28
+  },
+  "scales": [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+}

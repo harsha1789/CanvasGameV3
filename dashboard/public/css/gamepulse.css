@@ -64,10 +64,16 @@ body {
 .tab-bar .tab:hover { color: var(--text-secondary); background: rgba(255,255,255,0.03); }
 .tab-bar .tab.active { color: var(--text-primary); border-bottom-color: var(--color-accent); }
 
+/* Sub-tabs (nested inside parent tab) */
+.tab-bar-sub { margin-bottom: 16px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.tab-bar-sub .tab { font-size: 12px; padding: 8px 16px; }
+
 /* Main */
 #app-main { max-width: 1500px; margin: 0 auto; padding: 24px; }
 .tab-panel { display: none; }
 .tab-panel.active { display: block; }
+.tab-panel-sub { display: none; }
+.tab-panel-sub.active { display: block; }
 
 /* Cards */
 .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; margin-bottom: 24px; }
@@ -284,14 +290,46 @@ details[open] summary { border-radius: 6px 6px 0 0; }
 
 /* ── Pipeline Testing (Game Testing Tab) ── */
 
+/* Catalog section */
+.pt-catalog-section { padding-bottom: 0 !important; }
+.pt-catalog-header {
+  display: flex; justify-content: space-between; align-items: center;
+  cursor: pointer; user-select: none; padding: 4px 0; gap: 12px;
+}
+.pt-catalog-header-left {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+}
+.pt-catalog-arrow {
+  display: inline-block; transition: transform 0.2s; transform: rotate(0deg);
+  font-size: 11px; color: var(--text-dim);
+}
+.pt-catalog-arrow.open { transform: rotate(90deg); }
+.pt-catalog-badge {
+  background: var(--color-accent); color: #000; font-size: 11px; font-weight: 700;
+  padding: 1px 8px; border-radius: 10px; min-width: 18px; text-align: center;
+}
+.pt-catalog-header-actions {
+  display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+}
+.pt-catalog-search {
+  background: var(--bg-body); border: 1px solid var(--border); border-radius: 4px;
+  color: var(--text-primary); padding: 5px 10px; font-size: 12px; width: 180px;
+  outline: none; transition: border-color 0.2s;
+}
+.pt-catalog-search:focus { border-color: var(--color-accent); }
+.pt-catalog-body {
+  max-height: 380px; overflow-y: auto; margin-top: 12px; padding-right: 4px;
+}
+
 /* Category headers */
 .pt-category-header {
-  font-size: 13px; font-weight: 700; color: var(--color-accent);
-  text-transform: uppercase; letter-spacing: 1px;
-  margin: 16px 0 8px; padding-bottom: 6px;
-  border-bottom: 1px solid var(--border);
+  font-size: 10px; font-weight: 700; color: var(--text-dim);
+  text-transform: uppercase; letter-spacing: 1.2px;
+  margin: 12px 0 6px; padding-bottom: 4px;
+  border-bottom: none;
 }
 .pt-category-header:first-child { margin-top: 0; }
+.pt-category-header .pt-cat-count { color: var(--color-accent); font-weight: 600; }
 
 /* Manual game input */
 .pt-manual-input { display: flex; flex-direction: column; gap: 10px; }
@@ -341,22 +379,38 @@ details[open] summary { border-radius: 6px 6px 0 0; }
 
 /* Game selection grid */
 .pt-game-grid {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 8px; margin-bottom: 12px;
+  display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px;
 }
 
-/* Game checkbox cards */
+/* Game checkbox chips */
 .pt-game-checkbox {
-  display: flex; align-items: center; gap: 8px;
-  padding: 8px 12px; background: var(--bg-body); border: 1px solid var(--border);
-  border-radius: 6px; cursor: pointer; font-size: 12px;
-  color: var(--text-secondary); transition: all 0.2s; user-select: none;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; background: var(--bg-body); border: 1px solid var(--border);
+  border-radius: 16px; font-size: 11px; cursor: pointer;
+  color: var(--text-secondary); transition: all 0.15s; user-select: none;
+  white-space: nowrap;
 }
 .pt-game-checkbox:hover { border-color: var(--color-accent); background: rgba(6,182,212,0.05); }
-.pt-game-checkbox.selected { border-color: var(--color-accent); background: rgba(6,182,212,0.1); }
-.pt-game-checkbox input[type="checkbox"] { accent-color: var(--color-accent); flex-shrink: 0; }
-.pt-game-checkbox .pt-game-name { flex: 1; font-weight: 600; color: var(--text-primary); }
-.pt-game-checkbox .pt-game-provider { font-size: 10px; color: var(--text-dim); }
+.pt-game-checkbox.selected { border-color: var(--color-accent); background: rgba(6,182,212,0.12); color: var(--text-primary); }
+.pt-game-checkbox input[type="checkbox"] { accent-color: var(--color-accent); flex-shrink: 0; width: 13px; height: 13px; }
+.pt-game-checkbox .pt-game-name { font-weight: 600; color: inherit; font-size: 11px; }
+.pt-game-checkbox .pt-game-provider { font-size: 9px; color: var(--text-dim); opacity: 0.7; }
+.pt-game-checkbox.selected .pt-game-provider { opacity: 1; }
+.pt-game-checkbox.pt-hidden { display: none; }
+
+/* Live panels */
+.pt-live-panel {
+  background: var(--bg-card); border: 1px solid var(--border); border-radius: 8px;
+  padding: 12px; display: flex; flex-direction: column;
+}
+.pt-live-panel .pt-logs-container {
+  flex: 1; max-height: 260px; overflow-y: auto;
+  background: #0d1117; border-radius: 6px; padding: 10px 12px; margin: 0;
+}
+.pt-live-view-frame {
+  display: flex; align-items: center; justify-content: center;
+  background: #0a0a0a; border-radius: 6px; padding: 10px; min-height: 340px;
+}
 
 /* Action button row */
 .pt-actions { display: flex; gap: 8px; margin: 16px 0; flex-wrap: wrap; align-items: center; }

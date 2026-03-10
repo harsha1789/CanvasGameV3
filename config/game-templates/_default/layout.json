@@ -1,0 +1,48 @@
+{
+  "provider": "_default",
+  "displayName": "Default (Fallback)",
+  "description": "Default layout matching the existing hardcoded regions. Used when no provider-specific config is found.",
+  "regions": {
+    "spin": {
+      "x0Pct": 0.86,
+      "y0Pct": 0.80,
+      "x1Pct": 0.998,
+      "y1Pct": 0.99
+    },
+    "bet": {
+      "x0Pct": 0.84,
+      "y0Pct": 0.76,
+      "x1Pct": 0.998,
+      "y1Pct": 0.995
+    },
+    "menu": {
+      "x0Pct": 0.86,
+      "y0Pct": 0.0,
+      "x1Pct": 0.998,
+      "y1Pct": 0.72
+    },
+    "paytable": {
+      "x0Pct": 0.86,
+      "y0Pct": 0.0,
+      "x1Pct": 0.998,
+      "y1Pct": 0.72
+    },
+    "autoSpin": {
+      "x0Pct": 0.65,
+      "y0Pct": 0.70,
+      "x1Pct": 0.998,
+      "y1Pct": 0.995
+    },
+    "balance": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.85,
+      "x1Pct": 0.5,
+      "y1Pct": 0.99
+    }
+  },
+  "matchThresholds": {
+    "maxScore": 0.22,
+    "relaxedMaxScore": 0.28
+  },
+  "scales": [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+}

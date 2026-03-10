@@ -1,0 +1,48 @@
+{
+  "provider": "netent",
+  "displayName": "NetEnt",
+  "description": "NetEnt slots use a horizontal bottom bar for controls. Spin button at center-bottom or bottom-right. Bet controls along the bottom bar. Info/menu at bottom-left or top-left corner.",
+  "regions": {
+    "spin": {
+      "x0Pct": 0.40,
+      "y0Pct": 0.85,
+      "x1Pct": 0.65,
+      "y1Pct": 0.998
+    },
+    "bet": {
+      "x0Pct": 0.10,
+      "y0Pct": 0.85,
+      "x1Pct": 0.45,
+      "y1Pct": 0.998
+    },
+    "menu": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.85,
+      "x1Pct": 0.15,
+      "y1Pct": 0.998
+    },
+    "paytable": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.85,
+      "x1Pct": 0.20,
+      "y1Pct": 0.998
+    },
+    "autoSpin": {
+      "x0Pct": 0.60,
+      "y0Pct": 0.85,
+      "x1Pct": 0.85,
+      "y1Pct": 0.998
+    },
+    "balance": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.88,
+      "x1Pct": 0.30,
+      "y1Pct": 0.998
+    }
+  },
+  "matchThresholds": {
+    "maxScore": 0.20,
+    "relaxedMaxScore": 0.26
+  },
+  "scales": [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+}

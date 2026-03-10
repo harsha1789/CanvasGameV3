@@ -1,0 +1,48 @@
+{
+  "provider": "play-n-go",
+  "displayName": "Play'n GO",
+  "description": "Play'n GO slots use a horizontal bottom bar. Spin button at center-bottom. Info (i) button at top-left corner. Bet controls along bottom-left. Auto-play right of spin.",
+  "regions": {
+    "spin": {
+      "x0Pct": 0.40,
+      "y0Pct": 0.84,
+      "x1Pct": 0.62,
+      "y1Pct": 0.998
+    },
+    "bet": {
+      "x0Pct": 0.10,
+      "y0Pct": 0.84,
+      "x1Pct": 0.40,
+      "y1Pct": 0.998
+    },
+    "menu": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.0,
+      "x1Pct": 0.12,
+      "y1Pct": 0.12
+    },
+    "paytable": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.0,
+      "x1Pct": 0.15,
+      "y1Pct": 0.15
+    },
+    "autoSpin": {
+      "x0Pct": 0.60,
+      "y0Pct": 0.84,
+      "x1Pct": 0.80,
+      "y1Pct": 0.998
+    },
+    "balance": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.88,
+      "x1Pct": 0.30,
+      "y1Pct": 0.998
+    }
+  },
+  "matchThresholds": {
+    "maxScore": 0.20,
+    "relaxedMaxScore": 0.26
+  },
+  "scales": [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+}

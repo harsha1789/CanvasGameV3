@@ -310,29 +310,130 @@ export class GamePage {
     return '';
   }
 
+  private parseCurrencyAmount(rawText: string): number | null {
+    const text = (rawText || '').replace(/\s+/g, ' ').trim();
+    const m = text.match(/[R$ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã†â€™Ãƒâ€šÃ‚Â¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã¢â‚¬Â¦Ãƒâ€šÃ‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â¬ÃƒÆ’Ã†â€™Ãƒâ€ Ã¢â‚¬â„¢ÃƒÆ’Ã‚Â¢ÃƒÂ¢Ã¢â‚¬Å¡Ã‚Â¬Ãƒâ€¦Ã‚Â¡ÃƒÆ’Ã†â€™ÃƒÂ¢Ã¢â€šÂ¬Ã…Â¡ÃƒÆ’Ã¢â‚¬Å¡Ãƒâ€šÃ‚Â£]\s*([\d.,]+)/i) || text.match(/\b([\d]{1,3}(?:[.,\s][\d]{3})*(?:[.,]\d{1,2})?)\b/);
+    if (!m?.[1]) return null;
+
+    const cleaned = m[1].replace(/\s/g, '').replace(/,/g, '');
+    const n = Number(cleaned);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    return n;
+  }
+
+  private async isBetPopupOpen(afterOpenScreen: Buffer, openDiffRatio: number): Promise<boolean> {
+    const main = await this.canvasHelper.getMainGameElement().catch(() => null);
+    if (!main) return openDiffRatio > 0.006;
+
+    const canvasBuf = await main.locator.screenshot({ timeout: 30_000 }).catch(() => null);
+    if (!canvasBuf) return openDiffRatio > 0.006;
+
+    const tmpDir = path.resolve(process.cwd(), 'tmp');
+    const popupTplPath = path.resolve(tmpDir, 'bet-icon-after-click-pop-up-window.png');
+    if (fs.existsSync(popupTplPath)) {
+      try {
+        const tpl = fs.readFileSync(popupTplPath);
+        const w = main.boundingBox.width;
+        const h = main.boundingBox.height;
+        const region = {
+          x0: Math.floor(w * 0.55),
+          y0: Math.floor(h * 0.12),
+          x1: Math.floor(w * 0.998),
+          y1: Math.floor(h * 0.92),
+        };
+        const hit = findTemplateMatchMultiScale(
+          canvasBuf,
+          tpl,
+          [0.45, 0.6, 0.75, 0.9, 1.0, 1.15, 1.3],
+          { region, step: 2, maxScore: 0.3, timeBudgetMs: 1400 }
+        ) || findTemplateMatchRobust(canvasBuf, tpl, {
+          regions: [region],
+          scales: [0.45, 0.6, 0.75, 0.9, 1.0, 1.15, 1.3],
+          steps: [2, 1],
+          maxScore: 0.28,
+          relaxedMaxScore: 0.34,
+          timeBudgetMs: 1200,
+        });
+
+        if (hit) {
+          return true;
+        }
+      } catch {
+        // fallback to diff heuristic below
+      }
+    }
+
+    // Conservative fallback: require meaningful visual change.
+    return openDiffRatio > 0.012;
+  }
+
+  private async clickBetAmountFromPopup(mode: 'min' | 'max' | 'median'): Promise<boolean> {
+    const candidates: Array<{ locator: any; amount: number; text: string }> = [];
+    const selector = [
+      'button',
+      '[role="button"]',
+      'li',
+      '[class*="bet" i]',
+      '[class*="stake" i]',
+      '[class*="amount" i]',
+      '[data-testid*="bet" i]',
+      '[data-testid*="stake" i]'
+    ].join(', ');
+
+    const collectFrom = async (root: any): Promise<void> => {
+      const loc = root.locator(selector);
+      const count = Math.min(await loc.count().catch(() => 0), 140);
+      for (let i = 0; i < count; i++) {
+        const item = loc.nth(i);
+        if (!await item.isVisible({ timeout: 120 }).catch(() => false)) continue;
+        const text = ((await item.textContent().catch(() => '')) || '').trim();
+        if (!text) continue;
+        const amount = this.parseCurrencyAmount(text);
+        if (amount === null) continue;
+        candidates.push({ locator: item, amount, text });
+      }
+    };
+
+    await collectFrom(this.page).catch(() => {});
+    try {
+      const iframe = this.page.frameLocator('iframe').first();
+      await collectFrom(iframe).catch(() => {});
+    } catch {
+      // ignore iframe access failures
+    }
+
+    if (candidates.length === 0) {
+      return false;
+    }
+
+    const sorted = candidates.sort((a, b) => a.amount - b.amount);
+    const choice = mode === 'min'
+      ? sorted[0]
+      : mode === 'max'
+        ? sorted[sorted.length - 1]
+        : sorted[Math.floor(sorted.length / 2)];
+
+    try {
+      await choice.locator.click({ force: true });
+      console.log(`[BetPopup] selected ${mode} amount from list: ${choice.text} (parsed=${choice.amount})`);
+      await this.page.waitForTimeout(500);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Open bet popup via bet icon/menu.
    */
   private async openBetPopup(): Promise<boolean> {
-    const selectorClicked = await this.clickFirstVisibleSelector([
-      'button:has-text("Bet")',
-      'button:has-text("BET")',
-      '[aria-label*="bet" i]',
-      '[class*="bet-button"]',
-      '[class*="bet-icon"]',
-      '[class*="stake"]',
-    ], 'bet icon');
-    if (selectorClicked) return true;
+    const clicked =
+      await this.clickMainElementRelative(0.95, 0.56, 'bet icon (extreme-right rail)') ||
+      await this.clickMainElementRelative(0.95, 0.54, 'bet icon (extreme-right rail) retry') ||
+      await this.clickMainElementRelative(0.95, 0.52, 'bet icon (extreme-right rail) retry alt');
 
-    // Canvas fallback positions for many slots.
-    // For GGL (Fourfold the Gold): bet button is the coin-stack on the right rail,
-    // just above the large spin button.
-    const byPos = await this.clickMainElementRelative(0.92, 0.56, 'bet icon (coin stack)') ||
-      await this.clickMainElementRelative(0.92, 0.6, 'bet icon (coin stack) alt') ||
-      await this.clickMainElementRelative(0.14, 0.9, 'bet icon fallback (bottom-left)') ||
-      await this.clickMainElementRelative(0.2, 0.9, 'bet icon fallback (bottom-left) alt');
     await this.page.waitForTimeout(500);
-    return byPos;
+    return clicked;
   }
 
   /**
@@ -344,47 +445,48 @@ export class GamePage {
     const beforeScreen = await this.screenshotBuffer();
 
     // Never let this hang the full pipeline; bail quickly and let the test proceed.
-    const opened = await Promise.race([
+    const betIconClicked = await Promise.race([
       this.openBetPopup(),
       this.page.waitForTimeout(12_000).then(() => false),
     ]);
-    if (!opened) return false;
+    if (!betIconClicked) return false;
 
     const afterOpenScreen = await this.screenshotBuffer();
     const openDiff = this.didScreenChange(beforeScreen, afterOpenScreen, 0.0015);
-    const openKey = mode === 'min' ? '07aa-betpopup-open'
-      : mode === 'max' ? '08aa-betpopup-open'
-      : '09aa-betpopup-open';
-    this.savePipelineScreenshot(afterOpenScreen, openKey);
-
     let optionClicked = false;
     if (mode === 'min') {
-      optionClicked = await this.clickFirstVisibleSelector([
-        // GGL bet tiers (e.g. Fourfold the Gold)
-        'text=/\\bMINI\\b/i',
-        'button:has-text("MINI")',
-        'button:has-text("Min")',
-        'button:has-text("MIN")',
-        'button:has-text("Minimum")',
-        'text=/\\bMin\\b/i',
-      ], 'min bet amount');
+      // Primary path: choose minimum visible currency amount from the opened popup list.
+      optionClicked = await this.clickBetAmountFromPopup('min');
       if (!optionClicked) {
-        // Fourfold: min is the right-most tier tab (MINI) across the top of the reels.
+        optionClicked = await this.clickFirstVisibleSelector([
+          // Fallback tier labels
+          'text=/\\bMINI\\b/i',
+          'button:has-text("MINI")',
+          'button:has-text("Min")',
+          'button:has-text("MIN")',
+          'button:has-text("Minimum")',
+          'text=/\\bMin\\b/i',
+        ], 'min bet amount');
+      }
+      if (!optionClicked) {
         optionClicked = await this.clickMainElementRelative(0.86, 0.16, 'min bet (MINI tab)') ||
           await this.clickMainElementRelative(0.88, 0.16, 'min bet (MINI tab) alt');
       }
     } else if (mode === 'max') {
-      optionClicked = await this.clickFirstVisibleSelector([
-        // GGL bet tiers (e.g. Fourfold the Gold)
-        'text=/\\bMAXI\\b/i',
-        'button:has-text("MAXI")',
-        'button:has-text("Max")',
-        'button:has-text("MAX")',
-        'button:has-text("Maximum")',
-        'text=/\\bMax\\b/i',
-      ], 'max bet amount');
+      // Primary path: choose maximum visible currency amount from the opened popup list.
+      optionClicked = await this.clickBetAmountFromPopup('max');
       if (!optionClicked) {
-        // Fourfold: max is the left-most tier tab (MAXI) across the top of the reels.
+        optionClicked = await this.clickFirstVisibleSelector([
+          // Fallback tier labels
+          'text=/\\bMAXI\\b/i',
+          'button:has-text("MAXI")',
+          'button:has-text("Max")',
+          'button:has-text("MAX")',
+          'button:has-text("Maximum")',
+          'text=/\\bMax\\b/i',
+        ], 'max bet amount');
+      }
+      if (!optionClicked) {
         optionClicked = await this.clickMainElementRelative(0.18, 0.16, 'max bet (MAXI tab)') ||
           await this.clickMainElementRelative(0.2, 0.16, 'max bet (MAXI tab) alt');
       }
@@ -423,7 +525,8 @@ export class GamePage {
       // GGL often has an X at the top-right while the bet tier overlay is open.
       closed = await this.clickMainElementRelative(0.97, 0.05, 'bet popup close (X)') ||
         await this.clickMainElementRelative(0.95, 0.06, 'bet popup close (X) alt') ||
-        await this.clickMainElementRelative(0.92, 0.56, 'bet popup close (coin stack)') ||
+        await this.clickMainElementRelative(0.95, 0.56, 'bet popup close (right rail bet icon)') ||
+        await this.clickMainElementRelative(0.92, 0.56, 'bet popup close (right rail legacy)') ||
         await this.clickMainElementRelative(0.14, 0.9, 'bet popup close fallback') ||
         await this.clickMainElementRelative(0.88, 0.32, 'bet popup close fallback alt');
     }
@@ -436,8 +539,8 @@ export class GamePage {
     const betTextChanged = beforeBet && afterBet ? beforeBet !== afterBet : false;
     const screenChangedOverall = openDiff.changed && selectDiff.changed;
 
-    console.log(`[BetPopup] mode=${mode} opened=${opened} openDiff=${(openDiff.diffRatio * 100).toFixed(2)}% selected=${optionClicked} selectDiff=${(selectDiff.diffRatio * 100).toFixed(2)}% closed=${closed} closeDiff=${(closeDiff.diffRatio * 100).toFixed(2)}% beforeBet="${beforeBet}" afterBet="${afterBet}" betTextChanged=${betTextChanged}`);
-    return Boolean(opened && optionClicked && closed && (betTextChanged || screenChangedOverall));
+    console.log(`[BetPopup] mode=${mode} iconClicked=${betIconClicked} selected=${optionClicked} selectDiff=${(selectDiff.diffRatio * 100).toFixed(2)}% closed=${closed} closeDiff=${(closeDiff.diffRatio * 100).toFixed(2)}% beforeBet="${beforeBet}" afterBet="${afterBet}" betTextChanged=${betTextChanged}`);
+    return Boolean(betIconClicked && optionClicked && closed && (betTextChanged || screenChangedOverall));
   }
 
   /**
@@ -563,8 +666,11 @@ export class GamePage {
    */
   async clickContinueButtonIfPresent(): Promise<void> {
     try {
+      const deadline = Date.now() + 15000; // hard cap to avoid stalling pipeline step
+      const isTimedOut = () => Date.now() >= deadline;
+
       // Try multiple times as buttons may appear after animations
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 3 && !isTimedOut(); attempt++) {
         console.log(`Checking for Continue/Accept/Arrow button (attempt ${attempt + 1})...`);
 
         // Some games gate Continue/Accept behind a "Do not show again" checkbox.
@@ -581,8 +687,9 @@ export class GamePage {
           'input[type="checkbox"][aria-label*="show" i]',
         ];
         for (const selector of dontShowSelectors) {
+          if (isTimedOut()) break;
           const checkboxOrLabel = this.page.locator(selector).first();
-          if (await checkboxOrLabel.isVisible({ timeout: 500 }).catch(() => false)) {
+          if (await checkboxOrLabel.isVisible({ timeout: 250 }).catch(() => false)) {
             try {
               await checkboxOrLabel.click({ force: true });
               console.log(`Clicked do-not-show-again control: ${selector}`);
@@ -627,8 +734,9 @@ export class GamePage {
         let buttonClicked = false;
 
         for (const selector of continueButtonSelectors) {
+          if (isTimedOut()) break;
           const button = this.page.locator(selector).first();
-          if (await button.isVisible({ timeout: 1000 }).catch(() => false)) {
+          if (await button.isVisible({ timeout: 250 }).catch(() => false)) {
             try {
               await button.click({ force: true });
               console.log(`Clicked continue/accept button: ${selector}`);
@@ -654,6 +762,7 @@ export class GamePage {
         try {
           const iframe = this.page.frameLocator('iframe').first();
           for (const selector of dontShowSelectors) {
+            if (isTimedOut()) break;
             const iframeCheckboxOrLabel = iframe.locator(selector).first();
             if (await iframeCheckboxOrLabel.isVisible({ timeout: 300 }).catch(() => false)) {
               await iframeCheckboxOrLabel.click({ force: true }).catch(() => {});
@@ -663,6 +772,7 @@ export class GamePage {
             }
           }
           for (const selector of continueButtonSelectors) {
+            if (isTimedOut()) break;
             const iframeBtn = iframe.locator(selector).first();
             if (await iframeBtn.isVisible({ timeout: 300 }).catch(() => false)) {
               await iframeBtn.click({ force: true }).catch(() => {});
@@ -679,6 +789,7 @@ export class GamePage {
         // If no HTML button found, try clicking the main game element (iframe or canvas)
         // Games render CONTINUE buttons inside canvas within iframes
         if (!buttonClicked) {
+          if (isTimedOut()) break;
           const mainElement = await this.canvasHelper.getMainGameElement();
           if (mainElement) {
             const box = mainElement.boundingBox;
@@ -692,6 +803,7 @@ export class GamePage {
               { x: box.x + box.width * 0.5, y: box.y + box.height * 0.5, name: 'center' },
             ];
             for (const pt of clickPoints) {
+              if (isTimedOut()) break;
               await this.page.mouse.click(pt.x, pt.y);
               console.log(`Clicked ${mainElement.type} ${pt.name} at (${Math.round(pt.x)}, ${Math.round(pt.y)})`);
               await this.page.waitForTimeout(900);
@@ -712,7 +824,11 @@ export class GamePage {
         }
 
         // Wait and check if more buttons appear
+        if (isTimedOut()) break;
         await this.page.waitForTimeout(2000);
+      }
+      if (isTimedOut()) {
+        console.log('Continue/accept handler reached time budget; moving on.');
       }
     } catch (error) {
       console.log('No continue button found or error clicking it');
@@ -796,10 +912,11 @@ export class GamePage {
    * Click spin button
    */
   async spin(): Promise<void> {
-    // Canvas-first strategy (works for most embedded game UIs, including iframe-hosted canvas).
+    // Canvas-first strategy for right-side vertical control rails.
     const canvasClicked =
-      await this.clickMainElementRelative(0.92, 0.88, 'spin (right-lower rail)') ||
-      await this.clickMainElementRelative(0.9, 0.9, 'spin (right-lower rail) alt') ||
+      await this.clickMainElementRelative(0.95, 0.66, 'spin (right rail middle)') ||
+      await this.clickMainElementRelative(0.95, 0.7, 'spin (right rail middle) alt') ||
+      await this.clickMainElementRelative(0.92, 0.88, 'spin (right-lower rail legacy)') ||
       await this.clickMainElementRelative(0.5, 0.92, 'spin (bottom-center fallback)');
     if (canvasClicked) {
       await this.page.waitForTimeout(500);
@@ -962,13 +1079,16 @@ export class GamePage {
   }
 
   /**
-   * Open GGL 3-dot menu and try to click paytable/info option.
+   * Open paytable/info using right-rail controls:
+   * click hamburger on extreme-right, then click i/info icon below it.
    */
   async openGglMenuAndPaytable(): Promise<boolean> {
     let clicked = false;
-    // 3 dots are typically top-left inside game area
-    clicked = (await this.clickMainElementRelative(0.06, 0.08, 'GGL menu (3 dots)')) || clicked;
-    clicked = (await this.clickMainElementRelative(0.1, 0.08, 'GGL menu (3 dots) alt')) || clicked;
+
+    // Hamburger/menu on extreme-right, below timestamp area.
+    clicked = (await this.clickMainElementRelative(0.95, 0.46, 'hamburger menu (right rail)')) || clicked;
+    clicked = (await this.clickMainElementRelative(0.95, 0.44, 'hamburger menu (right rail) alt')) || clicked;
+    clicked = (await this.clickMainElementRelative(0.93, 0.46, 'hamburger menu (right rail) legacy')) || clicked;
     await this.page.waitForTimeout(700);
 
     const paytableClicked = await this.clickFirstVisibleSelector([
@@ -977,12 +1097,17 @@ export class GamePage {
       'button:has-text("PAYTABLE")',
       'text=/Game Rules/i',
       'button:has-text("Info")',
+      'button:has-text("i")',
+      'button[aria-label*="info" i]',
+      'button[aria-label*="paytable" i]',
       'button:has-text("Rules")',
     ], 'paytable/info');
 
     if (!paytableClicked) {
-      // Canvas fallback for a left-side menu item.
-      clicked = (await this.clickMainElementRelative(0.2, 0.36, 'GGL paytable item fallback')) || clicked;
+      // i/info icon is typically below hamburger on the same right rail.
+      clicked = (await this.clickMainElementRelative(0.95, 0.56, 'info icon (right rail)')) || clicked;
+      clicked = (await this.clickMainElementRelative(0.95, 0.60, 'info icon (right rail) alt')) || clicked;
+      clicked = (await this.clickMainElementRelative(0.93, 0.58, 'info icon (right rail) legacy')) || clicked;
     } else {
       clicked = true;
     }
@@ -999,10 +1124,11 @@ export class GamePage {
    * Enable autospin
    */
   async enableAutospin(spins?: number): Promise<void> {
-    // Canvas-first: many providers place auto-spin near the spin control cluster.
+    // Canvas-first: right-side vertical rail, directly below spin.
     const canvasClicked =
-      await this.clickMainElementRelative(0.84, 0.8, 'autospin (canvas)') ||
-      await this.clickMainElementRelative(0.8, 0.82, 'autospin (canvas) alt');
+      await this.clickMainElementRelative(0.95, 0.76, 'autospin (right rail)') ||
+      await this.clickMainElementRelative(0.95, 0.8, 'autospin (right rail) alt') ||
+      await this.clickMainElementRelative(0.84, 0.8, 'autospin (legacy)');
     if (!canvasClicked) {
       await this.autospinButton.click();
       await this.page.waitForTimeout(500);
@@ -1024,10 +1150,11 @@ export class GamePage {
    * Disable autospin
    */
   async disableAutospin(): Promise<void> {
-    // Usually clicking auto/stop near spin cluster.
+    // Usually clicking auto/stop on the same right-side rail area.
     const canvasClicked =
-      await this.clickMainElementRelative(0.84, 0.8, 'autospin stop (canvas)') ||
-      await this.clickMainElementRelative(0.9, 0.88, 'spin stop (canvas)');
+      await this.clickMainElementRelative(0.95, 0.76, 'autospin stop (right rail)') ||
+      await this.clickMainElementRelative(0.95, 0.8, 'autospin stop (right rail) alt') ||
+      await this.clickMainElementRelative(0.9, 0.88, 'spin stop (legacy)');
     if (!canvasClicked) {
       await this.autospinButton.click();
     }
@@ -1042,14 +1169,46 @@ export class GamePage {
       // Some providers (notably GGL) render paytables via canvas menus. Keep this bounded so it
       // never blocks the pipeline.
 
-      // GGL: open 3-dot menu (top-left) then open Paytable/Info and scroll.
+      // GGL: open right-rail hamburger then i/info icon (below timestamp area).
       if (this.isLikelyGglGame()) {
-        console.log('[openInfo] GGL detected - attempting paytable/info via 3-dot menu');
+        console.log('[openInfo] GGL detected - attempting paytable/info via right-rail hamburger -> i icon');
         const main = await this.canvasHelper.getMainGameElement().catch(() => null);
         if (!main) {
           return false;
         }
         const box = main.boundingBox;
+
+        let rightRailMenu = false;
+        rightRailMenu = (await this.clickMainElementRelative(0.95, 0.46, 'GGL menu (right rail)')) || rightRailMenu;
+        rightRailMenu = (await this.clickMainElementRelative(0.95, 0.44, 'GGL menu (right rail) alt')) || rightRailMenu;
+        rightRailMenu = (await this.clickMainElementRelative(0.93, 0.46, 'GGL menu (right rail) legacy')) || rightRailMenu;
+        if (rightRailMenu) {
+          await this.page.waitForTimeout(700);
+          let infoClicked = await this.clickFirstVisibleSelector([
+            'button:has-text("Info")',
+            'button:has-text("i")',
+            'button[aria-label*="info" i]',
+            'button:has-text("Paytable")',
+            'text=/Paytable/i',
+          ], 'info/paytable icon');
+
+          if (!infoClicked) {
+            infoClicked =
+              await this.clickMainElementRelative(0.95, 0.56, 'GGL info icon (right rail)') ||
+              await this.clickMainElementRelative(0.95, 0.60, 'GGL info icon (right rail) alt') ||
+              await this.clickMainElementRelative(0.93, 0.58, 'GGL info icon (right rail) legacy');
+          }
+
+          if (infoClicked) {
+            await this.page.waitForTimeout(600);
+            await this.page.mouse.wheel(0, 650);
+            await this.page.waitForTimeout(250);
+            await this.page.mouse.wheel(0, -250);
+            await this.page.waitForTimeout(250);
+            return true;
+          }
+        }
+
         const tmpDir = path.resolve(process.cwd(), 'tmp');
 
         const readExisting = (candidates: Array<{ label: string; filePath: string }>): Array<{ label: string; data: Buffer }> => {
@@ -1093,16 +1252,16 @@ export class GamePage {
 
         const beforeCanvas = await main.locator.screenshot({ timeout: 30_000 }).catch(() => null);
         if (!beforeCanvas) return false;
-        const topLeftRegion = {
-          x0: Math.floor(box.width * 0.0),
+        const rightRailRegion = {
+          x0: Math.floor(box.width * 0.86),
           y0: Math.floor(box.height * 0.0),
-          x1: Math.floor(box.width * 0.36),
-          y1: Math.floor(box.height * 0.36),
+          x1: Math.floor(box.width * 0.998),
+          y1: Math.floor(box.height * 0.72),
         };
 
-        const menuMatch = findBestTemplate(beforeCanvas, menuTemplates, topLeftRegion);
+        const menuMatch = findBestTemplate(beforeCanvas, menuTemplates, rightRailRegion);
         if (!menuMatch) {
-          console.log('[openInfo] menu/hamburger template not found in top-left region');
+          console.log('[openInfo] menu/hamburger template not found in right-rail region');
           return false;
         }
         const menuX = box.x + menuMatch.x + menuMatch.width / 2;
@@ -1113,7 +1272,7 @@ export class GamePage {
 
         const menuCanvas = await main.locator.screenshot({ timeout: 30_000 }).catch(() => null);
         if (!menuCanvas) return true;
-        const paytableMatch = findBestTemplate(menuCanvas, paytableTemplates, topLeftRegion);
+        const paytableMatch = findBestTemplate(menuCanvas, paytableTemplates, rightRailRegion);
         if (!paytableMatch) {
           console.log('[openInfo] paytable template not found after menu click');
           return true;
@@ -1199,7 +1358,8 @@ export class GamePage {
 
       // Final GGL fallback: reopen 3-dot menu and attempt a close area click.
       if (!clicked && this.isLikelyGglGame()) {
-        await this.clickMainElementRelative(0.06, 0.08, 'GGL menu re-open for close');
+        await this.clickMainElementRelative(0.95, 0.46, 'GGL menu re-open for close (right rail)');
+        await this.clickMainElementRelative(0.06, 0.08, 'GGL menu re-open for close (legacy top-left)');
         await this.page.waitForTimeout(350);
         clicked = (await this.clickMainElementRelative(0.97, 0.05, 'GGL close (X) after menu')) || clicked;
       }
@@ -1297,3 +1457,4 @@ export class GamePage {
     }
   }
 }
+

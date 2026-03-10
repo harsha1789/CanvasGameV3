@@ -1,0 +1,48 @@
+{
+  "provider": "habanero",
+  "displayName": "Habanero",
+  "description": "Habanero slots use a vertical right-rail control panel. Spin button at bottom-right, bet controls above it on the right rail, hamburger menu at top-right of the rail.",
+  "regions": {
+    "spin": {
+      "x0Pct": 0.86,
+      "y0Pct": 0.80,
+      "x1Pct": 0.998,
+      "y1Pct": 0.99
+    },
+    "bet": {
+      "x0Pct": 0.84,
+      "y0Pct": 0.76,
+      "x1Pct": 0.998,
+      "y1Pct": 0.995
+    },
+    "menu": {
+      "x0Pct": 0.86,
+      "y0Pct": 0.0,
+      "x1Pct": 0.998,
+      "y1Pct": 0.72
+    },
+    "paytable": {
+      "x0Pct": 0.86,
+      "y0Pct": 0.0,
+      "x1Pct": 0.998,
+      "y1Pct": 0.72
+    },
+    "autoSpin": {
+      "x0Pct": 0.86,
+      "y0Pct": 0.60,
+      "x1Pct": 0.998,
+      "y1Pct": 0.80
+    },
+    "balance": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.85,
+      "x1Pct": 0.5,
+      "y1Pct": 0.99
+    }
+  },
+  "matchThresholds": {
+    "maxScore": 0.22,
+    "relaxedMaxScore": 0.28
+  },
+  "scales": [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+}

@@ -1,0 +1,48 @@
+{
+  "provider": "microgaming",
+  "displayName": "Microgaming",
+  "description": "Microgaming table games (blackjack, roulette) use a central game area with controls along the bottom. Deal/Spin button at center-bottom or bottom-right. Bet chips and options along the lower portion. Info/settings at top-right corner.",
+  "regions": {
+    "spin": {
+      "x0Pct": 0.55,
+      "y0Pct": 0.82,
+      "x1Pct": 0.85,
+      "y1Pct": 0.998
+    },
+    "bet": {
+      "x0Pct": 0.15,
+      "y0Pct": 0.70,
+      "x1Pct": 0.85,
+      "y1Pct": 0.998
+    },
+    "menu": {
+      "x0Pct": 0.85,
+      "y0Pct": 0.0,
+      "x1Pct": 0.998,
+      "y1Pct": 0.12
+    },
+    "paytable": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.0,
+      "x1Pct": 0.15,
+      "y1Pct": 0.12
+    },
+    "autoSpin": {
+      "x0Pct": 0.35,
+      "y0Pct": 0.85,
+      "x1Pct": 0.55,
+      "y1Pct": 0.998
+    },
+    "balance": {
+      "x0Pct": 0.0,
+      "y0Pct": 0.90,
+      "x1Pct": 0.30,
+      "y1Pct": 0.998
+    }
+  },
+  "matchThresholds": {
+    "maxScore": 0.22,
+    "relaxedMaxScore": 0.28
+  },
+  "scales": [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3]
+}

@@ -157,6 +157,118 @@ function drawRectAndCircle(pngBuf, match) {
   return PNG.sync.write(img);
 }
 
+function drawFilledRect(img, x0, y0, w, h, r, g, b, a = 255) {
+  const xStart = clamp(Math.floor(x0), 0, img.width - 1);
+  const yStart = clamp(Math.floor(y0), 0, img.height - 1);
+  const xEnd = clamp(Math.floor(x0 + w - 1), 0, img.width - 1);
+  const yEnd = clamp(Math.floor(y0 + h - 1), 0, img.height - 1);
+  for (let y = yStart; y <= yEnd; y++) {
+    for (let x = xStart; x <= xEnd; x++) {
+      const idx = (img.width * y + x) << 2;
+      img.data[idx] = r;
+      img.data[idx + 1] = g;
+      img.data[idx + 2] = b;
+      img.data[idx + 3] = a;
+    }
+  }
+}
+
+function drawTextBlock(img, text, x, y) {
+  const up = String(text || '').toUpperCase();
+  let cx = x;
+  const glyphs = {
+    A: ['01110', '10001', '10001', '11111', '10001', '10001', '10001'],
+    B: ['11110', '10001', '10001', '11110', '10001', '10001', '11110'],
+    C: ['01111', '10000', '10000', '10000', '10000', '10000', '01111'],
+    D: ['11110', '10001', '10001', '10001', '10001', '10001', '11110'],
+    E: ['11111', '10000', '10000', '11110', '10000', '10000', '11111'],
+    F: ['11111', '10000', '10000', '11110', '10000', '10000', '10000'],
+    G: ['01111', '10000', '10000', '10011', '10001', '10001', '01110'],
+    H: ['10001', '10001', '10001', '11111', '10001', '10001', '10001'],
+    I: ['11111', '00100', '00100', '00100', '00100', '00100', '11111'],
+    J: ['00001', '00001', '00001', '00001', '10001', '10001', '01110'],
+    K: ['10001', '10010', '10100', '11000', '10100', '10010', '10001'],
+    L: ['10000', '10000', '10000', '10000', '10000', '10000', '11111'],
+    M: ['10001', '11011', '10101', '10101', '10001', '10001', '10001'],
+    N: ['10001', '11001', '10101', '10011', '10001', '10001', '10001'],
+    O: ['01110', '10001', '10001', '10001', '10001', '10001', '01110'],
+    P: ['11110', '10001', '10001', '11110', '10000', '10000', '10000'],
+    Q: ['01110', '10001', '10001', '10001', '10101', '10010', '01101'],
+    R: ['11110', '10001', '10001', '11110', '10100', '10010', '10001'],
+    S: ['01111', '10000', '10000', '01110', '00001', '00001', '11110'],
+    T: ['11111', '00100', '00100', '00100', '00100', '00100', '00100'],
+    U: ['10001', '10001', '10001', '10001', '10001', '10001', '01110'],
+    V: ['10001', '10001', '10001', '10001', '10001', '01010', '00100'],
+    W: ['10001', '10001', '10001', '10101', '10101', '10101', '01010'],
+    X: ['10001', '10001', '01010', '00100', '01010', '10001', '10001'],
+    Y: ['10001', '10001', '01010', '00100', '00100', '00100', '00100'],
+    Z: ['11111', '00001', '00010', '00100', '01000', '10000', '11111'],
+    0: ['01110', '10001', '10011', '10101', '11001', '10001', '01110'],
+    1: ['00100', '01100', '00100', '00100', '00100', '00100', '01110'],
+    2: ['01110', '10001', '00001', '00010', '00100', '01000', '11111'],
+    3: ['11110', '00001', '00001', '01110', '00001', '00001', '11110'],
+    4: ['00010', '00110', '01010', '10010', '11111', '00010', '00010'],
+    5: ['11111', '10000', '10000', '11110', '00001', '00001', '11110'],
+    6: ['01110', '10000', '10000', '11110', '10001', '10001', '01110'],
+    7: ['11111', '00001', '00010', '00100', '01000', '01000', '01000'],
+    8: ['01110', '10001', '10001', '01110', '10001', '10001', '01110'],
+    9: ['01110', '10001', '10001', '01111', '00001', '00001', '01110'],
+    '-': ['00000', '00000', '00000', '11111', '00000', '00000', '00000'],
+    _: ['00000', '00000', '00000', '00000', '00000', '00000', '11111'],
+    '.': ['00000', '00000', '00000', '00000', '00000', '00110', '00110'],
+    ':': ['00000', '00110', '00110', '00000', '00110', '00110', '00000'],
+    '/': ['00001', '00010', '00100', '01000', '10000', '00000', '00000'],
+    ' ': ['00000', '00000', '00000', '00000', '00000', '00000', '00000'],
+  };
+  for (const ch of up) {
+    const g = glyphs[ch] || glyphs[' '];
+    for (let gy = 0; gy < g.length; gy++) {
+      const row = g[gy];
+      for (let gx = 0; gx < row.length; gx++) {
+        if (row[gx] !== '1') continue;
+        drawFilledRect(img, cx + gx * 2, y + gy * 2, 2, 2, 20, 20, 20, 255);
+      }
+    }
+    cx += 12;
+  }
+}
+
+function composeAnnotatedWithReference(annotatedBuf, referenceBuf, referenceName) {
+  const ann = PNG.sync.read(annotatedBuf);
+  const ref = PNG.sync.read(referenceBuf);
+  const pad = 12;
+  const panelWidth = Math.max(240, Math.min(360, ref.width + pad * 2));
+  const out = new PNG({ width: ann.width + panelWidth + pad, height: Math.max(ann.height, 240) });
+
+  drawFilledRect(out, 0, 0, out.width, out.height, 255, 255, 255, 255);
+  PNG.bitblt(ann, out, 0, 0, ann.width, ann.height, 0, 0);
+
+  const panelX = ann.width + pad;
+  drawFilledRect(out, panelX, 0, panelWidth, out.height, 245, 248, 252, 255);
+  drawFilledRect(out, panelX, 0, panelWidth, 36, 220, 230, 245, 255);
+  drawTextBlock(out, 'REFERENCE IMAGE', panelX + pad, 10);
+
+  const maxRefW = panelWidth - pad * 2;
+  const maxRefH = Math.max(60, out.height - 120);
+  const scale = Math.min(maxRefW / ref.width, maxRefH / ref.height, 1);
+  const drawW = Math.max(1, Math.floor(ref.width * scale));
+  const drawH = Math.max(1, Math.floor(ref.height * scale));
+  const ox = panelX + Math.floor((panelWidth - drawW) / 2);
+  const oy = 48;
+
+  const scaled = scalePngNearest(referenceBuf, scale);
+  const refDraw = PNG.sync.read(scaled || referenceBuf);
+  PNG.bitblt(refDraw, out, 0, 0, drawW, drawH, ox, oy);
+  drawFilledRect(out, ox - 2, oy - 2, drawW + 4, 2, 255, 0, 0, 255);
+  drawFilledRect(out, ox - 2, oy + drawH, drawW + 4, 2, 255, 0, 0, 255);
+  drawFilledRect(out, ox - 2, oy - 2, 2, drawH + 4, 255, 0, 0, 255);
+  drawFilledRect(out, ox + drawW, oy - 2, 2, drawH + 4, 255, 0, 0, 255);
+
+  const name = path.basename(referenceName || '').slice(0, 26);
+  drawTextBlock(out, `REF: ${name}`, panelX + pad, Math.min(out.height - 26, oy + drawH + 16));
+  return PNG.sync.write(out);
+}
+
 function cropPng(pngBuf, match) {
   const src = PNG.sync.read(pngBuf);
   const x = clamp(Math.floor(match.x), 0, src.width - 1);
@@ -245,7 +357,8 @@ function main() {
       manifest.matches.push({ feature: f.key, reference: f.ref, found: false, reason: 'no match' });
       continue;
     }
-    const annotated = drawRectAndCircle(haystack, match);
+    const outlined = drawRectAndCircle(haystack, match);
+    const annotated = composeAnnotatedWithReference(outlined, needle, f.ref);
     const crop = cropPng(haystack, match);
     const annPath = path.join(outDir, `${f.key}-annotated.png`);
     const cropPath = path.join(outDir, `${f.key}-crop.png`);

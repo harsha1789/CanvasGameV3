@@ -1,34 +1,47 @@
-/**
+﻿/**
  * GamePulse Dashboard — Main JavaScript Controller
  * Handles tab switching, API calls, SSE listener, game queue, and tab rendering.
  */
 
-// ── State ──
+// -- State --
 let gameQueue = [];
 let sseSource = null;
 let currentStatus = 'idle';
 let gameProgressMap = {};
 
-// ── Tab Switching ──
-document.querySelectorAll('.tab-bar .tab').forEach(btn => {
+// -- Main Tab Switching --
+document.querySelectorAll('.tab-bar-main .tab').forEach(btn => {
   btn.addEventListener('click', () => {
-    document.querySelectorAll('.tab-bar .tab').forEach(t => t.classList.remove('active'));
-    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-bar-main .tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('#app-main > .tab-panel').forEach(p => p.classList.remove('active'));
     btn.classList.add('active');
     const tabId = 'tab-' + btn.dataset.tab;
     document.getElementById(tabId).classList.add('active');
 
-    // Load data when switching to result tabs
-    if (btn.dataset.tab === 'har-files') loadHarFiles();
-    if (btn.dataset.tab === 'performance') loadPerformance();
-    if (btn.dataset.tab === 'api-coverage') loadApiCoverage();
-    if (btn.dataset.tab === 'verification') loadVerification();
-    if (btn.dataset.tab === 'comparison') loadComparison();
     if (btn.dataset.tab === 'game-testing') loadGameTesting();
   });
 });
 
-// ── SSE Connection ──
+// -- Sub Tab Switching (Load Testing) --
+document.querySelectorAll('.tab-bar-sub .tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const bar = btn.closest('.tab-bar-sub');
+    bar.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    btn.closest('.tab-panel').querySelectorAll('.tab-panel-sub').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    const tabId = 'tab-' + btn.dataset.subtab;
+    document.getElementById(tabId).classList.add('active');
+
+    // Load data when switching to result sub-tabs
+    if (btn.dataset.subtab === 'har-files') loadHarFiles();
+    if (btn.dataset.subtab === 'performance') loadPerformance();
+    if (btn.dataset.subtab === 'api-coverage') loadApiCoverage();
+    if (btn.dataset.subtab === 'verification') loadVerification();
+    if (btn.dataset.subtab === 'comparison') loadComparison();
+  });
+});
+
+// -- SSE Connection --
 function connectSSE() {
   if (sseSource) sseSource.close();
   sseSource = new EventSource('/api/events');
@@ -42,7 +55,7 @@ function connectSSE() {
     'loadtest:game-start', 'loadtest:game-complete', 'loadtest:complete',
     'report:generating', 'report:complete', 'pipeline:complete', 'log', 'error',
     'pipeline-test:start', 'pipeline-test:game-start', 'pipeline-test:step-result',
-    'pipeline-test:game-complete', 'pipeline-test:log', 'pipeline-test:complete'];
+    'pipeline-test:game-complete', 'pipeline-test:log', 'pipeline-test:live-frame', 'pipeline-test:complete'];
 
   events.forEach(evt => {
     sseSource.addEventListener(evt, (e) => {
@@ -122,9 +135,13 @@ function handleSSEEvent(type, data) {
       ptShowLogs();
       ptAppendLog(data.message, data.stream === 'stderr' ? 'stderr' : ptClassifyLog(data.message));
       break;
+    case 'pipeline-test:live-frame':
+      ptUpdateLiveView(data.frame);
+      break;
     case 'pipeline-test:complete':
       ptIsRunning = false;
       ptUpdateAbortBtn();
+      ptHideLiveView();
       loadPipelineResults();
       document.getElementById('pt-download-report').disabled = false;
       document.getElementById('pt-validate-report').disabled = false;
@@ -133,7 +150,7 @@ function handleSSEEvent(type, data) {
   }
 }
 
-// ── Status ──
+// -- Status --
 function setStatus(status) {
   currentStatus = status;
   const badge = document.getElementById('status-badge');
@@ -152,7 +169,7 @@ function setStatus(status) {
   document.getElementById('btn-download-pdf').disabled = status !== 'complete';
 }
 
-// ── Progress ──
+// -- Progress --
 function showProgress(totalGames) {
   document.getElementById('progress-panel').classList.remove('hidden');
   document.getElementById('progress-overview').innerHTML = `<p style="color: var(--text-muted); font-size: 12px;">Processing ${totalGames} game(s)...</p>`;
@@ -213,7 +230,7 @@ function appendLog(message, level) {
   log.scrollTop = log.scrollHeight;
 }
 
-// ── Game Queue ──
+// -- Game Queue --
 function addGameToQueue(url, name, category, provider, subType) {
   if (!url) return;
   const id = extractIdFromUrl(url);
@@ -251,7 +268,7 @@ function renderQueue() {
   </tr>`).join('');
 }
 
-// ── URL helpers ──
+// -- URL helpers --
 function extractNameFromUrl(url) {
   try {
     const slug = new URL(url).pathname.split('/').filter(Boolean).pop() || 'unknown-game';
@@ -264,7 +281,7 @@ function extractIdFromUrl(url) {
 }
 function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
-// ── Event Listeners: Setup Tab ──
+// -- Event Listeners: Setup Tab --
 document.getElementById('btn-add-url').addEventListener('click', () => {
   const url = document.getElementById('game-url').value.trim();
   const name = document.getElementById('game-name').value.trim();
@@ -317,7 +334,7 @@ async function uploadExcel(file) {
   }
 }
 
-// ── Feature flags ──
+// -- Feature flags --
 function getFeatureFlags() {
   return {
     login: document.getElementById('feat-login').checked,
@@ -347,7 +364,7 @@ function getLoadTestConfig() {
   toggle(); // initial state (unchecked = disabled)
 })();
 
-// ── Action Buttons ──
+// -- Action Buttons --
 document.getElementById('btn-record-only').addEventListener('click', async () => {
   if (!gameQueue.length) { alert('Add games to the queue first'); return; }
   try {
@@ -433,7 +450,7 @@ document.getElementById('btn-download-pdf').addEventListener('click', async () =
   }
 });
 
-// ── Load Catalog on startup ──
+// -- Load Catalog on startup --
 async function loadCatalog() {
   try {
     const res = await fetch('/api/games/catalog');
@@ -449,7 +466,7 @@ async function loadCatalog() {
   } catch { /* ignore */ }
 }
 
-// ── Tab Data Loaders ──
+// -- Tab Data Loaders --
 
 async function loadHarFiles() {
   try {
@@ -647,7 +664,7 @@ async function loadVerification() {
         <div style="padding:16px 20px;">
         <h3>Action Timeline</h3>
         <table><thead><tr><th>Action</th><th>HAR Range</th><th>Included</th><th>Total</th><th>Coverage</th></tr></thead><tbody>
-        ${v.timeline.map(t => `<tr><td style="color:var(--text-primary);">${esc(t.action)}</td><td style="font-family:monospace;font-size:11px;">#${t.startIdx} – #${t.endIdx}</td><td style="color:var(--color-success);font-weight:700;">${t.includedApis}</td><td>${t.totalApis}</td><td>${t.totalApis > 0 ? Math.round((t.includedApis / t.totalApis) * 100) : 0}%</td></tr>`).join('')}
+        ${v.timeline.map(t => `<tr><td style="color:var(--text-primary);">${esc(t.action)}</td><td style="font-family:monospace;font-size:11px;">#${t.startIdx} — #${t.endIdx}</td><td style="color:var(--color-success);font-weight:700;">${t.includedApis}</td><td>${t.totalApis}</td><td>${t.totalApis > 0 ? Math.round((t.includedApis / t.totalApis) * 100) : 0}%</td></tr>`).join('')}
         </tbody></table>
         </div></details>`;
     });
@@ -709,7 +726,7 @@ async function loadComparison() {
   } catch { container.innerHTML = '<div class="empty-state"><h3>Error Loading Comparison</h3></div>'; }
 }
 
-// ── Game Testing Tab ──
+// -- Game Testing Tab --
 
 let ptCatalogGames = [];
 let ptSelectedGameIds = new Set();
@@ -769,7 +786,7 @@ function renderPtGameGrid() {
   Object.keys(groups).forEach(c => { if (!orderedCats.includes(c)) orderedCats.push(c); });
 
   orderedCats.forEach(cat => {
-    html += `<div class="pt-category-header">${categoryLabels[cat] || cat} (${groups[cat].length})</div>`;
+    html += `<div class="pt-category-header">${categoryLabels[cat] || cat} <span class="pt-cat-count">${groups[cat].length}</span></div>`;
     html += '<div class="pt-game-grid">';
     groups[cat].forEach(g => {
       const checked = ptSelectedGameIds.has(g.id) ? 'checked' : '';
@@ -848,11 +865,28 @@ function ptUpdateStepChip(gameId, stepNum, status) {
   chip.className = `pt-step-chip ${status.toLowerCase()}`;
 }
 
-// ── Live Logs ──
+// -- Live View --
+
+function ptUpdateLiveView(frameSrc) {
+  const img = document.getElementById('pt-live-view-img');
+  const placeholder = document.getElementById('pt-live-view-placeholder');
+  if (!img) return;
+  img.src = frameSrc;
+  img.style.display = 'block';
+  if (placeholder) placeholder.style.display = 'none';
+}
+
+function ptHideLiveView() {
+  const img = document.getElementById('pt-live-view-img');
+  const placeholder = document.getElementById('pt-live-view-placeholder');
+  if (img) { img.style.display = 'none'; img.src = ''; }
+  if (placeholder) { placeholder.style.display = ''; placeholder.textContent = 'No live stream active'; }
+}
+
+// -- Live Logs --
 
 function ptShowLogs() {
-  const panel = document.getElementById('pt-logs-panel');
-  if (panel) panel.style.display = 'block';
+  // Logs panel is always visible; no-op kept for compatibility
 }
 
 function ptAppendLog(message, cls) {
@@ -880,7 +914,7 @@ function ptClassifyLog(msg) {
 
 document.getElementById('pt-logs-clear')?.addEventListener('click', () => {
   const output = document.getElementById('pt-logs-output');
-  if (output) output.innerHTML = '';
+  if (output) output.innerHTML = '<span class="pt-log-line dim">Logs will appear here when a pipeline run starts...</span>';
 });
 
 document.getElementById('pt-logs-toggle')?.addEventListener('click', () => {
@@ -899,12 +933,59 @@ async function startPipelineTests(games) {
   if (!games.length) { alert('No games selected'); return; }
   const headed = document.getElementById('pt-headed-mode')?.checked || false;
   const annotateClicks = document.getElementById('pt-annotate-clicks')?.checked || false;
-  const autoCaptureImages = true;
+  const sanityMode = document.getElementById('pt-launch-sanity')?.checked || false;
+  const visionProvider = document.querySelector('input[name="pt-vision-provider"]:checked')?.value || 'none';
+  const visionAiEnabled = visionProvider === 'vision-ai';
+  const roboflowEnabled = visionProvider === 'roboflow';
+
+  // Build Roboflow config if enabled
+  let roboflowMatcher = null;
+  if (roboflowEnabled) {
+    const apiKey = document.getElementById('pt-roboflow-api-key')?.value || '';
+    if (!apiKey) {
+      alert('Roboflow is enabled but no API key provided. Please enter your Roboflow API key.');
+      return;
+    }
+    roboflowMatcher = {
+      enabled: true,
+      apiKey,
+      modelId: document.getElementById('pt-roboflow-model-id')?.value || '',
+      classifierModelId: document.getElementById('pt-roboflow-classifier-id')?.value || '',
+      workspace: document.getElementById('pt-roboflow-workspace')?.value || '',
+    };
+  }
+
+  // Build vision AI config if enabled
+  let visionMatcher = null;
+  if (visionAiEnabled) {
+    const modelSelect = document.getElementById('pt-vision-model')?.value || 'gemini-2.5-flash';
+    const apiKey = document.getElementById('pt-vision-api-key')?.value || '';
+    if (!apiKey) {
+      alert('Vision AI is enabled but no API key provided. Please enter your API key in the Vision AI Configuration panel.');
+      return;
+    }
+    const modelConfigs = {
+      'gemini-2.5-flash': { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', modelName: 'gemini-2.5-flash', modelFamily: 'gemini' },
+      'gemini-2.5-pro': { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', modelName: 'gemini-2.5-pro', modelFamily: 'gemini' },
+      'gemini-2.0-flash': { baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai/', modelName: 'gemini-2.0-flash', modelFamily: 'gemini' },
+      'qwen-vl-max': { baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1/', modelName: 'qwen-vl-max', modelFamily: 'qwen' },
+      'gpt-4o': { baseUrl: 'https://api.openai.com/v1/', modelName: 'gpt-4o', modelFamily: 'openai' },
+      'claude-sonnet-4-6': { baseUrl: 'https://api.anthropic.com/v1/', modelName: 'claude-sonnet-4-6', modelFamily: 'anthropic' },
+    };
+    const preset = modelConfigs[modelSelect];
+    visionMatcher = {
+      enabled: true,
+      apiKey,
+      baseUrl: preset ? preset.baseUrl : (document.getElementById('pt-vision-base-url')?.value || ''),
+      modelName: preset ? preset.modelName : (document.getElementById('pt-vision-model-name')?.value || ''),
+      modelFamily: preset ? preset.modelFamily : (document.getElementById('pt-vision-model-family')?.value || ''),
+    };
+  }
   try {
     const res = await fetch('/api/pipeline/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ games, headed, annotateClicks, autoCaptureImages }),
+      body: JSON.stringify({ games, headed, annotateClicks, sanityMode, liveView: document.getElementById('pt-live-view')?.checked || false, visionMatcher, roboflowMatcher }),
     });
     const raw = await res.text();
     let data = {};
@@ -1009,7 +1090,7 @@ function closePtScreenshotModal() {
   document.getElementById('pt-screenshot-modal').classList.add('hidden');
 }
 
-// ── Pipeline Test Report Download ──
+// -- Pipeline Test Report Download --
 document.getElementById('pt-download-report').addEventListener('click', async () => {
   const btn = document.getElementById('pt-download-report');
   const origText = btn.textContent;
@@ -1042,7 +1123,7 @@ document.getElementById('pt-download-report').addEventListener('click', async ()
   }
 });
 
-// ── Pipeline Test Report Validation ──
+// -- Pipeline Test Report Validation --
 document.getElementById('pt-validate-report').addEventListener('click', async () => {
   const btn = document.getElementById('pt-validate-report');
   const resultsDiv = document.getElementById('pt-validation-results');
@@ -1063,7 +1144,7 @@ document.getElementById('pt-validate-report').addEventListener('click', async ()
 
     // Render validation results
     const passedClass = data.passed ? 'validation-pass' : 'validation-fail';
-    const passedIcon = data.passed ? '✓' : '✗';
+    const passedIcon = data.passed ? '&#x2714;' : '&#x2718;';
     const passedText = data.passed ? 'PASSED' : 'FAILED';
 
     let errorsHtml = '';
@@ -1110,7 +1191,110 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closePtScreenshotModal();
 });
 
-// ── Game Testing Event Listeners ──
+// -- Vision Provider radio toggle --
+
+document.querySelectorAll('input[name="pt-vision-provider"]').forEach(radio => {
+  radio.addEventListener('change', () => {
+    const selected = document.querySelector('input[name="pt-vision-provider"]:checked')?.value;
+    const visionPanel = document.getElementById('pt-vision-config');
+    const roboPanel = document.getElementById('pt-roboflow-config');
+    if (visionPanel) visionPanel.style.display = selected === 'vision-ai' ? 'block' : 'none';
+    if (roboPanel) roboPanel.style.display = selected === 'roboflow' ? 'block' : 'none';
+  });
+});
+
+
+// ── Roboflow config persistence (localStorage + server env fallback) ──
+
+const RF_LS_KEY = 'gp-roboflow-config';
+
+function saveRoboflowToStorage() {
+  try {
+    localStorage.setItem(RF_LS_KEY, JSON.stringify({
+      apiKey: document.getElementById('pt-roboflow-api-key')?.value || '',
+      modelId: document.getElementById('pt-roboflow-model-id')?.value || '',
+      classifierModelId: document.getElementById('pt-roboflow-classifier-id')?.value || '',
+      workspace: document.getElementById('pt-roboflow-workspace')?.value || '',
+    }));
+  } catch { /* storage unavailable */ }
+}
+
+function fillRoboflowFields(cfg) {
+  if (cfg.apiKey) document.getElementById('pt-roboflow-api-key').value = cfg.apiKey;
+  if (cfg.modelId) document.getElementById('pt-roboflow-model-id').value = cfg.modelId;
+  if (cfg.classifierModelId) document.getElementById('pt-roboflow-classifier-id').value = cfg.classifierModelId;
+  if (cfg.workspace) document.getElementById('pt-roboflow-workspace').value = cfg.workspace;
+}
+
+async function initRoboflowConfig() {
+  // 1. localStorage takes precedence (user's last-typed values)
+  try {
+    const raw = localStorage.getItem(RF_LS_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (saved.apiKey || saved.modelId) { fillRoboflowFields(saved); return; }
+    }
+  } catch { /* ignore parse errors */ }
+
+  // 2. Fall back to server-side .env values
+  try {
+    const res = await fetch('/api/config/integrations');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.roboflow) fillRoboflowFields(data.roboflow);
+    }
+  } catch { /* server unavailable */ }
+}
+
+// Persist on every keystroke in Roboflow fields
+['pt-roboflow-api-key', 'pt-roboflow-model-id', 'pt-roboflow-classifier-id', 'pt-roboflow-workspace'].forEach(id => {
+  document.getElementById(id)?.addEventListener('input', saveRoboflowToStorage);
+});
+
+// "Reset to .env" button — clears localStorage and reloads from server
+document.getElementById('pt-roboflow-clear-saved')?.addEventListener('click', async () => {
+  try { localStorage.removeItem(RF_LS_KEY); } catch { /* ignore */ }
+  // Clear fields first
+  ['pt-roboflow-api-key', 'pt-roboflow-model-id', 'pt-roboflow-classifier-id', 'pt-roboflow-workspace'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = '';
+  });
+  // Reload from server env
+  try {
+    const res = await fetch('/api/config/integrations');
+    if (res.ok) {
+      const data = await res.json();
+      if (data.roboflow) fillRoboflowFields(data.roboflow);
+    }
+  } catch { /* ignore */ }
+});
+
+// Load config on startup
+initRoboflowConfig();
+
+// -- Catalog Collapse Toggle --
+document.getElementById('pt-catalog-toggle')?.addEventListener('click', () => {
+  const body = document.getElementById('pt-catalog-body');
+  const arrow = document.getElementById('pt-catalog-arrow');
+  const actions = document.getElementById('pt-catalog-header-actions');
+  if (!body) return;
+  const collapsed = body.style.display === 'none';
+  body.style.display = collapsed ? 'block' : 'none';
+  if (actions) actions.style.display = collapsed ? 'flex' : 'none';
+  if (arrow) arrow.classList.toggle('open', collapsed);
+});
+
+// -- Catalog Search Filter --
+document.getElementById('pt-catalog-search')?.addEventListener('input', (e) => {
+  const q = e.target.value.toLowerCase().trim();
+  document.querySelectorAll('.pt-game-checkbox').forEach(label => {
+    const name = (label.querySelector('.pt-game-name')?.textContent || '').toLowerCase();
+    const provider = (label.querySelector('.pt-game-provider')?.textContent || '').toLowerCase();
+    label.classList.toggle('pt-hidden', q.length > 0 && !name.includes(q) && !provider.includes(q));
+  });
+});
+
+// -- Game Testing Event Listeners --
 
 document.getElementById('pt-select-all')?.addEventListener('click', () => {
   ptCatalogGames.forEach(g => ptSelectedGameIds.add(g.id));
@@ -1136,7 +1320,7 @@ document.getElementById('pt-run-all')?.addEventListener('click', () => {
   startPipelineTests(ptCatalogGames);
 });
 
-// ── Manual Game Input ──
+// -- Manual Game Input --
 
 function ptParseGameUrl(url) {
   try {
@@ -1222,10 +1406,34 @@ document.getElementById('pt-abort')?.addEventListener('click', async () => {
   } catch { /* ignore */ }
 });
 
-// ── Init ──
+// -- Init --
 connectSSE();
 renderQueue();
 loadCatalog();
+loadGameTesting();
+
+// Detect remote access (port-forwarded / tunneled) and warn about headed mode
+(function detectRemoteAccess() {
+  const host = location.hostname;
+  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1';
+  const headedWarning = document.getElementById('pt-headed-warning');
+  const headedCheckbox = document.getElementById('pt-headed-mode');
+  const liveViewCheckbox = document.getElementById('pt-live-view');
+  if (!isLocal) {
+    // Remote user — headed mode won't show browser to them
+    if (headedWarning) headedWarning.style.display = 'inline';
+    if (headedCheckbox) {
+      headedCheckbox.checked = false;
+      headedCheckbox.addEventListener('change', () => {
+        if (headedCheckbox.checked) {
+          alert('Headed Mode opens a browser window on the host machine only.\nRemote users cannot see it.\n\nUse "Live View" instead to stream browser screenshots to this dashboard.');
+        }
+      });
+    }
+    // Auto-enable Live View for remote users
+    if (liveViewCheckbox) liveViewCheckbox.checked = true;
+  }
+})();
 
 // Sync UI with server session state on page load
 (async function syncStatus() {
@@ -1240,3 +1448,6 @@ loadCatalog();
     }
   } catch { /* server not reachable yet */ }
 })();
+
+
+

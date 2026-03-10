@@ -1,5 +1,5 @@
-/**
- * Pipeline Test Routes — REST endpoints for game validation testing.
+﻿/**
+ * Pipeline Test Routes â€” REST endpoints for game validation testing.
  */
 
 import { Router, Request, Response } from 'express';
@@ -10,7 +10,7 @@ import { progressEmitter } from './sse-routes';
 
 const router = Router();
 
-// ── Types ──
+// â”€â”€ Types â”€â”€
 
 interface TestGame {
   id: string;
@@ -63,7 +63,7 @@ interface PipelineTestSession {
   error?: string;
 }
 
-// ── State persistence ──
+// â”€â”€ State persistence â”€â”€
 
 const SESSION_FILE = path.resolve(process.cwd(), 'tmp', 'last-pipeline-session.json');
 
@@ -96,7 +96,7 @@ function loadSession(): PipelineTestSession {
   };
 }
 
-// ── State ──
+// â”€â”€ State â”€â”€
 
 let currentTestSession: PipelineTestSession = loadSession();
 
@@ -372,7 +372,7 @@ async function runMandatoryImageCapture(
   return { ok: true, copied: Array.from(copied), captureDir: latestCaptureDir, capturedGames, skippedGames };
 }
 
-// ── Catalog-to-TestGame mapping ──
+// â”€â”€ Catalog-to-TestGame mapping â”€â”€
 
 function catalogToTestGame(game: CatalogGame): TestGame {
   let lobbyPath: string;
@@ -403,10 +403,10 @@ function catalogToTestGame(game: CatalogGame): TestGame {
       const parsed = new URL(game.url);
       const isBetway = parsed.hostname.includes('betway');
       if (isBetway) {
-        // Internal Betway game — use relative path
+        // Internal Betway game â€” use relative path
         directUrl = parsed.pathname + parsed.search;
       } else {
-        // External game — keep full URL, skip Betway login/lobby
+        // External game â€” keep full URL, skip Betway login/lobby
         directUrl = game.url;
         external = true;
       }
@@ -426,7 +426,7 @@ function catalogToTestGame(game: CatalogGame): TestGame {
   };
 }
 
-// ── Stdout parser ──
+// â”€â”€ Stdout parser â”€â”€
 
 const STEP_NAMES = [
   'Lobby Navigation',
@@ -463,7 +463,7 @@ function parseStdoutLine(line: string): void {
 
   // Match: [Step N] STATUS - details
   const stepMatch =
-    trimmed.match(/\[Step\s+(\d+)\]\s*(PASS|FAIL|WARN|SKIP)\s*[-:–—]\s*(.*)/i) ||
+    trimmed.match(/\[Step\s+(\d+)\]\s*(PASS|FAIL|WARN|SKIP)\s*[-:â€“â€”]\s*(.*)/i) ||
     trimmed.match(/\[Step\s+(\d+)\]\s*(PASS|FAIL|WARN|SKIP)\b\s*(.*)/i);
   if (stepMatch) {
     const stepNum = parseInt(stepMatch[1], 10);
@@ -531,12 +531,17 @@ function parseStdoutLine(line: string): void {
   }
 }
 
-// ── Routes ──
+// â”€â”€ Routes â”€â”€
 
 router.post('/run', async (req: Request, res: Response) => {
   try {
-    const { games, headed, annotateClicks, fastMode } = req.body;
+    const { games, headed, annotateClicks, sanityMode, fastMode, liveView, visionMatcher, roboflowMatcher } = req.body;
     const fastModeEnabled = fastMode === false ? false : true;
+    // Vision AI matcher settings (Midscene.js)
+    const visionConfig = visionMatcher || {};
+    // Roboflow inference settings
+    const roboflowConfig = roboflowMatcher || {};
+    const captureImagesEnabled = false;
     if (!games || !Array.isArray(games) || games.length === 0) {
       res.status(400).json({ error: 'No games provided' });
       return;
@@ -551,53 +556,64 @@ router.post('/run', async (req: Request, res: Response) => {
     const testGames = catalogGames.map(catalogToTestGame);
     const sessionId = `pt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-  progressEmitter.emit('progress', {
-    type: 'pipeline-test:log',
-    payload: { message: 'Mandatory pre-step: capturing template images for every selected game...', stream: 'stdout', timestamp: Date.now() },
-  });
-  let captureResult: { ok: boolean; copied: string[]; captureDir?: string; reason?: string; capturedGames?: string[]; skippedGames?: string[] };
-  try {
-    captureResult = await runMandatoryImageCapture(catalogGames, !!headed);
-  } catch (err) {
-    const message = (err as Error).message || String(err);
+  if (captureImagesEnabled) {
+    progressEmitter.emit('progress', {
+      type: 'pipeline-test:log',
+      payload: { message: 'Optional pre-step enabled: capturing template images for selected games...', stream: 'stdout', timestamp: Date.now() },
+    });
+    let captureResult: { ok: boolean; copied: string[]; captureDir?: string; reason?: string; capturedGames?: string[]; skippedGames?: string[] };
+    try {
+      captureResult = await runMandatoryImageCapture(catalogGames, !!headed);
+    } catch (err) {
+      const message = (err as Error).message || String(err);
+      progressEmitter.emit('progress', {
+        type: 'pipeline-test:log',
+        payload: {
+          message: `Optional capture crashed: ${message}`,
+          stream: 'stderr',
+          timestamp: Date.now(),
+        },
+      });
+      res.status(500).json({ error: `Game testing aborted. Optional image capture crashed.\n${message}` });
+      return;
+    }
+    if (!captureResult.ok) {
+      progressEmitter.emit('progress', {
+        type: 'pipeline-test:log',
+        payload: {
+          message: `Optional capture failed: ${captureResult.reason || 'unknown error'}`,
+          stream: 'stderr',
+          timestamp: Date.now(),
+        },
+      });
+      res.status(400).json({
+        error: `Game testing aborted. Optional image capture failed.\n${captureResult.reason || 'Unknown capture error'}`,
+      });
+      return;
+    }
     progressEmitter.emit('progress', {
       type: 'pipeline-test:log',
       payload: {
-        message: `Mandatory capture crashed: ${message}`,
-        stream: 'stderr',
+        message: `Optional capture complete for ${captureResult.capturedGames?.length || 0} game(s), skipped ${captureResult.skippedGames?.length || 0} Betway game(s). FAST_MODE=${fastModeEnabled ? 'ON' : 'OFF'}. Templates: ${captureResult.copied.join(', ') || 'none'}. Latest capture dir: ${captureResult.captureDir || 'n/a'}`,
+        stream: 'stdout',
         timestamp: Date.now(),
       },
     });
-    res.status(500).json({ error: `Game testing aborted. Mandatory image capture crashed.\n${message}` });
-    return;
-  }
-  if (!captureResult.ok) {
+    if ((captureResult.skippedGames?.length || 0) > 0) {
+      progressEmitter.emit('progress', {
+        type: 'pipeline-test:log',
+        payload: {
+          message: `Capture skipped for Betway games: ${captureResult.skippedGames?.join(', ')}`,
+          stream: 'stdout',
+          timestamp: Date.now(),
+        },
+      });
+    }
+  } else {
     progressEmitter.emit('progress', {
       type: 'pipeline-test:log',
       payload: {
-        message: `Mandatory capture failed: ${captureResult.reason || 'unknown error'}`,
-        stream: 'stderr',
-        timestamp: Date.now(),
-      },
-    });
-    res.status(400).json({
-      error: `Game testing aborted. Mandatory image capture failed.\n${captureResult.reason || 'Unknown capture error'}`,
-    });
-    return;
-  }
-  progressEmitter.emit('progress', {
-    type: 'pipeline-test:log',
-    payload: {
-      message: `Mandatory capture complete for ${captureResult.capturedGames?.length || 0} game(s), skipped ${captureResult.skippedGames?.length || 0} Betway game(s). FAST_MODE=${fastModeEnabled ? 'ON' : 'OFF'}. Templates: ${captureResult.copied.join(', ') || 'none'}. Latest capture dir: ${captureResult.captureDir || 'n/a'}`,
-      stream: 'stdout',
-      timestamp: Date.now(),
-    },
-  });
-  if ((captureResult.skippedGames?.length || 0) > 0) {
-    progressEmitter.emit('progress', {
-      type: 'pipeline-test:log',
-      payload: {
-        message: `Capture skipped for Betway games: ${captureResult.skippedGames?.join(', ')}`,
+        message: 'Image capture step skipped (optional; disabled by default).',
         stream: 'stdout',
         timestamp: Date.now(),
       },
@@ -664,8 +680,29 @@ router.post('/run', async (req: Request, res: Response) => {
       FORCE_COLOR: '0',
       PIPELINE_TEST_TIMEOUT_MS: '1200000',
       PIPELINE_ANNOTATE_CLICKS: annotateClicks ? '1' : '0',
-      PIPELINE_AUTO_CAPTURE_IMAGES: '1',
+      PIPELINE_AUTO_CAPTURE_IMAGES: '0',
       PIPELINE_FAST_MODE: fastModeEnabled ? '1' : '0',
+      PIPELINE_SANITY_MODE: sanityMode ? '1' : '0',
+      PIPELINE_LIVE_VIEW: liveView ? '1' : '0',
+      // Vision AI (Midscene.js) environment variables
+      ...(visionConfig.enabled ? {
+        PIPELINE_VISION_MATCHER: 'midscene',
+        MIDSCENE_MODEL_API_KEY: visionConfig.apiKey || '',
+        MIDSCENE_MODEL_BASE_URL: visionConfig.baseUrl || 'https://generativelanguage.googleapis.com/v1beta/openai/',
+        MIDSCENE_MODEL_NAME: visionConfig.modelName || 'gemini-2.5-flash',
+        MIDSCENE_MODEL_FAMILY: visionConfig.modelFamily || 'gemini',
+      } : {}),
+      // Roboflow inference environment variables
+      ...(roboflowConfig.enabled ? {
+        PIPELINE_VISION_MATCHER: 'roboflow',
+        ROBOFLOW_API_KEY: roboflowConfig.apiKey || '',
+        ROBOFLOW_MODEL_ID: roboflowConfig.modelId || '',
+        ROBOFLOW_CLASSIFIER_MODEL_ID: roboflowConfig.classifierModelId || '',
+        ROBOFLOW_WORKSPACE: roboflowConfig.workspace || '',
+        // UI model overrides spin model too; .env defaults apply only when not set
+        ...(roboflowConfig.modelId ? { ROBOFLOW_SPIN_MODEL_ID: roboflowConfig.modelId } : {}),
+        ...(roboflowConfig.apiKey ? { ROBOFLOW_SPIN_API_KEY: roboflowConfig.apiKey } : {}),
+      } : {}),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     shell: true,
@@ -716,10 +753,40 @@ router.post('/run', async (req: Request, res: Response) => {
     }
   });
 
+  // Live View: watch for screenshot frames written by the test process
+  const liveFramePath = path.resolve(process.cwd(), 'tmp', 'live-frame.png');
+  let liveViewWatcher: fs.FSWatcher | null = null;
+  let liveFrameMtimeMs = 0;
+  if (liveView) {
+    const liveDir = path.dirname(liveFramePath);
+    if (!fs.existsSync(liveDir)) fs.mkdirSync(liveDir, { recursive: true });
+    try {
+      liveViewWatcher = fs.watch(liveDir, (eventType, filename) => {
+        if (filename !== 'live-frame.png') return;
+        try {
+          const stat = fs.statSync(liveFramePath);
+          if (stat.mtimeMs <= liveFrameMtimeMs) return;
+          liveFrameMtimeMs = stat.mtimeMs;
+          const frameData = fs.readFileSync(liveFramePath);
+          const base64 = frameData.toString('base64');
+          progressEmitter.emit('progress', {
+            type: 'pipeline-test:live-frame',
+            payload: { frame: `data:image/png;base64,${base64}`, timestamp: Date.now() },
+          });
+        } catch { /* file may be mid-write */ }
+      });
+    } catch (err) {
+      console.warn('[pipeline] Failed to start live view watcher:', err);
+    }
+  }
+
   childProcess.on('close', (code) => {
     console.log('[pipeline] Process exited with code:', code);
     if (stdoutBuffer.trim()) parseStdoutLine(stdoutBuffer);
     childProcess = null;
+    // Stop live view watcher
+    if (liveViewWatcher) { try { liveViewWatcher.close(); } catch {} liveViewWatcher = null; }
+    try { fs.unlinkSync(liveFramePath); } catch { /* ignore */ }
     try { stdoutLog.write(`\n[pipeline] exited code=${code} at=${new Date().toISOString()}\n`); } catch {}
     try { stdoutLog.end(); } catch {}
     try { stderrLog.end(); } catch {}
@@ -748,6 +815,7 @@ router.post('/run', async (req: Request, res: Response) => {
 
   childProcess.on('error', (err) => {
     childProcess = null;
+    if (liveViewWatcher) { try { liveViewWatcher.close(); } catch {} liveViewWatcher = null; }
     try { fs.unlinkSync(gamesFilePath); } catch { /* ignore */ }
     currentTestSession.status = 'error';
     currentTestSession.error = err.message;
@@ -825,7 +893,7 @@ router.post('/abort', (_req: Request, res: Response) => {
   res.json({ aborted: true });
 });
 
-// ── Report generation ──
+// â”€â”€ Report generation â”€â”€
 
 const SCREENSHOT_STEPS: Record<number, string> = {
   1: '01-lobby',
@@ -1099,7 +1167,7 @@ router.get('/download-report', (_req: Request, res: Response) => {
   res.send(html);
 });
 
-// ── Report validation ──
+// â”€â”€ Report validation â”€â”€
 
 interface ValidationResult {
   passed: boolean;
@@ -1293,3 +1361,7 @@ router.get('/screenshot/:gameId/:step', (req: Request, res: Response) => {
 });
 
 export { router as pipelineRouter };
+
+
+
+

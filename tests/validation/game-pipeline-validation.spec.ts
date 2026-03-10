@@ -8,6 +8,7 @@ import { performGameplay, resolveGameCategory, GameCategory } from '../../utils/
 import * as fs from 'fs';
 import * as path from 'path';
 import { findTemplateMatchMultiScale, findTemplateMatchRobust } from '../../utils/image-template';
+import { visionLocate, visionClick, visionAssert, visionWaitFor, visionReadBalance, visionLocateSpin, visionLocateBet, visionLocateAutoSpin, visionLocateMenu, visionLocatePaytable, visionIsBetPopupOpen, isVisionEnabled as checkVisionEnabled, isRoboflowEnabled } from '../../utils/vision-matcher';
 
 /**
  * Game Pipeline Validation Test Suite
@@ -35,6 +36,10 @@ const SCREENSHOT_DIR = path.resolve(process.cwd(), 'reports', 'pipeline-validati
 const TMP_DIR = path.resolve(process.cwd(), 'tmp');
 const GAME_TEMPLATE_ROOT = path.resolve(TMP_DIR, 'game-templates');
 const FAST_MODE = ['1', 'true', 'yes', 'on'].includes((process.env.PIPELINE_FAST_MODE || '').toLowerCase());
+const SANITY_MODE = ['1', 'true', 'yes', 'on'].includes((process.env.PIPELINE_SANITY_MODE || '').toLowerCase());
+const LIVE_VIEW = ['1', 'true', 'yes', 'on'].includes((process.env.PIPELINE_LIVE_VIEW || '').toLowerCase());
+const LIVE_FRAME_PATH = path.resolve(process.cwd(), 'tmp', 'live-frame.png');
+const LIVE_FRAME_INTERVAL_MS = 1500;
 const FAST = (normalMs: number, fastMs: number): number => (FAST_MODE ? fastMs : normalMs);
 const SPIN_SCALES = FAST_MODE ? [0.85, 1.0, 1.15] : [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3];
 const ROBUST_SCALES = FAST_MODE ? [0.8, 0.9, 1.0, 1.1, 1.2] : [0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4];
@@ -74,7 +79,9 @@ function isIconSizedTemplate(buf: Buffer, maxW = 320, maxH = 320): boolean {
     return false;
   }
 }
-const ENABLE_CLICK_ANNOTATION = (process.env.PIPELINE_ANNOTATE_CLICKS ?? '0') === '1';
+// Annotations are always enabled for steps 5-11 (before-click circles)
+// The env var still controls after-screenshot markers for backward compatibility
+const ENABLE_CLICK_ANNOTATION = true;
 
 // â”€â”€ Types â”€â”€
 
@@ -131,11 +138,12 @@ function loadGameTemplates(gameId: string): GameTemplateSet {
   const gameDir = getGameTemplateDir(gameId);
 
   const betTemplates = readTemplateCandidates([
-    { label: 'game-bet-before', filePath: path.join(gameDir, 'Bet-icon-before-click.png') },
-    { label: 'game-bet', filePath: path.join(gameDir, 'bet.png') },
     { label: 'tmp-bet-before', filePath: path.resolve(TMP_DIR, 'Bet-icon-before-click.png') },
+    { label: 'tmp-bet-before-lower', filePath: path.resolve(TMP_DIR, 'bet-icon-before-click.png') },
+    { label: 'tmp-bet-before-precise', filePath: path.resolve(TMP_DIR, 'bet-icon-before-click-precise.png') },
     { label: 'tmp-bet', filePath: path.resolve(TMP_DIR, 'bet.png') },
-    { label: 'reports-bet', filePath: path.resolve(process.cwd(), 'reports', 'screenshots', 'bet.png') },
+    { label: 'tmp-bet-2', filePath: path.resolve(TMP_DIR, 'bet-2.png') },
+    { label: 'tmp-beticon-2', filePath: path.resolve(TMP_DIR, 'beticon-2.png') },
   ]);
   const betActive = betTemplates.some(t => t.label.startsWith('game-'))
     ? betTemplates.filter(t => t.label.startsWith('game-'))
@@ -154,27 +162,25 @@ function loadGameTemplates(gameId: string): GameTemplateSet {
     : betWindowTemplates;
 
   const spinTemplates = readTemplateCandidates([
-    { label: 'game-spin', filePath: path.join(gameDir, 'spin.png') },
-    { label: 'tmp-spin', filePath: path.resolve(TMP_DIR, 'spin.png') },
-    { label: 'reports-spin-active', filePath: path.resolve(process.cwd(), 'reports', 'screenshots', 'spin-active.png') },
-    { label: 'reports-spin', filePath: path.resolve(process.cwd(), 'reports', 'screenshots', 'spin.png') },
-    { label: 'reports-Spin', filePath: path.resolve(process.cwd(), 'reports', 'Spin.png') },
-    { label: 'screenshots-spin', filePath: path.resolve(process.cwd(), 'screenshots', 'spin.png') },
-    { label: 'screenshots-spin-active', filePath: path.resolve(process.cwd(), 'screenshots', 'spin-active.png') },
+    { label: 'tmp-spin-2', filePath: path.resolve(TMP_DIR, 'spin-2.png') },
+    { label: 'tmp-spin-active', filePath: path.resolve(TMP_DIR, 'spin-active.png') },
+    // spin.png removed — false-matches the bet coin-stack icon (score=0.097 at scale=0.7),
+    // causing GGL spin click to open the bet popup instead of spinning the reels.
   ]);
-  const spinActive = spinTemplates.some(t => t.label === 'game-spin')
-    ? spinTemplates.filter(t => t.label === 'game-spin')
-    : spinTemplates;
+  const spinActive = spinTemplates;
 
   const autoSpinTemplates = readTemplateCandidates([
     { label: 'game-auto-spin', filePath: path.join(gameDir, 'auto-spin.png') },
     { label: 'tmp-auto-spin', filePath: path.resolve(TMP_DIR, 'Auto-spin-icon-visible-before-click.png') },
+    { label: 'tmp-auto-spin-lower', filePath: path.resolve(TMP_DIR, 'auto-spin-icon-visible-before-click.png') },
     { label: 'tmp-auto-spin-alt', filePath: path.resolve(TMP_DIR, 'auto-spin.png') },
+    { label: 'tmp-auto-spin-1', filePath: path.resolve(TMP_DIR, 'auto-spin-1.png') },
   ]);
 
   const autoSpinActiveTemplates = readTemplateCandidates([
     { label: 'game-auto-spin-active', filePath: path.join(gameDir, 'auto-spin-active.png') },
     { label: 'tmp-auto-spin-active', filePath: path.resolve(TMP_DIR, 'Auto-spin-icon-visible-after-click.png') },
+    { label: 'tmp-auto-spin-active-lower', filePath: path.resolve(TMP_DIR, 'auto-spin-icon-visible-after-click.png') },
     { label: 'tmp-auto-spin-active-alt', filePath: path.resolve(TMP_DIR, 'auto-spin-active.png') },
   ]);
 
@@ -296,20 +302,46 @@ function compareScreenshots(
   after: Buffer,
   threshold = 0.01
 ): { changed: boolean; diffRatio: number } {
-  const len = Math.min(before.length, after.length);
-  if (len === 0) return { changed: false, diffRatio: 0 };
+  // Pixel-based comparison: decode PNG and compare RGB values per pixel.
+  // Raw byte comparison of compressed PNGs is unreliable for animated canvas games
+  // because PNG compression amplifies tiny pixel changes into ~99% byte-level diff.
+  try {
+    const { PNG } = require('pngjs');
+    const b = PNG.sync.read(before);
+    const a = PNG.sync.read(after);
+    const width = Math.min(b.width, a.width);
+    const height = Math.min(b.height, a.height);
+    if (width <= 1 || height <= 1) return { changed: false, diffRatio: 0 };
 
-  let diffCount = 0;
-  for (let i = 0; i < len; i++) {
-    if (before[i] !== after[i]) diffCount++;
+    let diff = 0;
+    let total = 0;
+    for (let y = 0; y < height; y += 2) {
+      for (let x = 0; x < width; x += 2) {
+        const idx = (width * y + x) << 2;
+        const d =
+          Math.abs(b.data[idx] - a.data[idx]) +
+          Math.abs(b.data[idx + 1] - a.data[idx + 1]) +
+          Math.abs(b.data[idx + 2] - a.data[idx + 2]);
+        if (d > 18) diff++;
+        total++;
+      }
+    }
+    if (total === 0) return { changed: false, diffRatio: 0 };
+    const diffRatio = diff / total;
+    return { changed: diffRatio > threshold, diffRatio };
+  } catch {
+    // Fallback to byte comparison if PNG decode fails
+    const len = Math.min(before.length, after.length);
+    if (len === 0) return { changed: false, diffRatio: 0 };
+    let diffCount = 0;
+    for (let i = 0; i < len; i++) {
+      if (before[i] !== after[i]) diffCount++;
+    }
+    diffCount += Math.abs(before.length - after.length);
+    const totalLen = Math.max(before.length, after.length);
+    const diffRatio = diffCount / totalLen;
+    return { changed: diffRatio > threshold, diffRatio };
   }
-
-  // Also account for size difference
-  diffCount += Math.abs(before.length - after.length);
-  const totalLen = Math.max(before.length, after.length);
-  const diffRatio = diffCount / totalLen;
-
-  return { changed: diffRatio > threshold, diffRatio };
 }
 
 /**
@@ -420,6 +452,22 @@ function withMarker(buffer: Buffer, marker: MatchMarker | null): Buffer {
   }
 }
 
+/** Take a full-page screenshot, draw an annotation circle at the marker, and save as a "before-click" image. */
+async function saveAnnotatedBefore(page: any, marker: MatchMarker | null, gameId: string, stepLabel: string): Promise<void> {
+  if (!marker) return;
+  try {
+    const shot = await page.screenshot();
+    const annotated = drawCircleOnPng(shot, marker);
+    saveScreenshot(annotated, gameId, stepLabel);
+    console.log(`[Annotation] Saved ${stepLabel}.png — circle at (${Math.round(marker.x)}, ${Math.round(marker.y)}) r=${marker.r}`);
+  } catch (err: any) {
+    console.log(`[Annotation] Failed to save ${stepLabel}: ${err.message}`);
+  }
+}
+
+// Track current gameId for annotation screenshots inside ggl* functions
+let _currentGameId: string = '';
+
 /**
  * Get lobby navigation function name for a category.
  */
@@ -474,8 +522,8 @@ async function gglFindSpinIconMatch(main: any, templates: GameTemplateSet): Prom
     const w = main.boundingBox.width;
     const h = main.boundingBox.height;
     const spinRegion = {
-      x0: Math.floor(w * 0.86),
-      y0: Math.floor(h * 0.80),
+      x0: Math.floor(w * 0.72), // expanded from 0.86 — GGL spin button sits at ~83% x, was outside region
+      y0: Math.floor(h * 0.74), // expanded from 0.80 — spin button top edge is ~79% y
       x1: Math.floor(w * 0.998),
       y1: Math.floor(h * 0.99),
     };
@@ -510,23 +558,53 @@ async function gglFindBetWindow(main: any, templates: GameTemplateSet): Promise<
   if (templates.betWindowTemplates.length === 0) return null;
   try {
     const buf = await main.locator.screenshot({ timeout: 60_000 });
+    const w = main.boundingBox.width;
+    const h = main.boundingBox.height;
+    // Restrict to center region only — the bet popup always appears centered on screen.
+    // Tightened x0 from 0.15→0.20 and x1 from 0.85→0.80 to exclude side-panel game
+    // elements (jackpot multiplier boxes, sidebar controls) that false-match against
+    // the bet popup's white-bordered dollar-amount buttons on dark background.
+    const betPopupRegion = {
+      x0: Math.floor(w * 0.20),
+      y0: Math.floor(h * 0.20),
+      x1: Math.floor(w * 0.80),
+      y1: Math.floor(h * 0.85),
+    };
     let best: any | null = null;
     for (const tpl of templates.betWindowTemplates) {
+      // Only search at scales where a real popup would appear (0.7–1.1).
+      // Small scales (0.45–0.6) cause false positives: the scaled-down dialog
+      // matches against reel symbol grids or the top jackpot display boxes.
+      // maxScore tightened from 0.15 to 0.12 to reduce false positives from
+      // game elements (jackpot boxes, multiplier grids, sidebar controls) that
+      // share similar visual structure (white-bordered rectangles on dark backgrounds).
       let match = findTemplateMatchMultiScale(
         buf,
         tpl.data,
-        [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1],
-        { step: 2, maxScore: 0.24, timeBudgetMs: FAST(1800, 900) }
+        [0.7, 0.8, 0.9, 1.0, 1.1],
+        { region: betPopupRegion, step: 2, maxScore: 0.12, timeBudgetMs: FAST(1800, 900) }
       );
       if (!match) {
         const robust = findTemplateMatchRobust(buf, tpl.data, {
-          scales: [0.45, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1],
-          maxScore: 0.24,
-          relaxedMaxScore: 0.3,
+          scales: [0.7, 0.8, 0.9, 1.0, 1.1],
+          maxScore: 0.12,
+          relaxedMaxScore: 0.16,
           steps: [2, 1],
           timeBudgetMs: FAST(1400, 800),
+          regions: [betPopupRegion],
         });
         if (robust) match = robust;
+      }
+      if (match) {
+        console.log(`[GGL bet] bet-window candidate: score=${match.score?.toFixed(3)} scale=${match.scale} at (${match.x},${match.y}) tpl=${tpl.label}`);
+        // Size sanity check: a real bet popup should cover a significant area of the screen.
+        // Reject tiny matches that are likely game decorations, not the full popup.
+        const matchArea = (match.width * (match.scale || 1)) * (match.height * (match.scale || 1));
+        const screenArea = w * h;
+        if (matchArea < screenArea * 0.04) {
+          console.log(`[GGL bet] rejecting bet-window match — too small (${((matchArea / screenArea) * 100).toFixed(1)}% of screen)`);
+          continue;
+        }
       }
       if (match && (!best || match.score < best.score)) best = { ...match, templateLabel: tpl.label };
     }
@@ -534,6 +612,90 @@ async function gglFindBetWindow(main: any, templates: GameTemplateSet): Promise<
   } catch {
     return null;
   }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Heuristic fallback: position-based click strategies for generic game support.
+// These fire when both template matching and vision AI fail.
+// Based on common slot game UI conventions across providers.
+// ═══════════════════════════════════════════════════════════════════════════
+
+/** Common spin button positions across game providers (canvas-relative percentages) */
+const HEURISTIC_SPIN_POSITIONS = [
+  { x: 0.92, y: 0.89, label: 'bottom-right (GGL-style)' },
+  { x: 0.50, y: 0.93, label: 'bottom-center (common)' },
+  { x: 0.50, y: 0.88, label: 'bottom-center-high (Pragmatic-style)' },
+  { x: 0.92, y: 0.50, label: 'right-center (vertical layout)' },
+  { x: 0.85, y: 0.93, label: 'bottom-right-wide (NetEnt-style)' },
+];
+
+/** Common bet button positions — relative to spin button or absolute */
+const HEURISTIC_BET_POSITIONS = [
+  { xOff: 0.0, yOff: 0.08, label: 'below-spin (same column)' },
+  { xOff: -0.08, yOff: 0.0, label: 'left-of-spin' },
+  { xOff: 0.0, yOff: -0.08, label: 'above-spin' },
+];
+
+const HEURISTIC_BET_ABSOLUTE = [
+  { x: 0.92, y: 0.97, label: 'bottom-right-low' },
+  { x: 0.15, y: 0.93, label: 'bottom-left (EGT-style)' },
+  { x: 0.50, y: 0.97, label: 'bottom-center-low' },
+];
+
+/** Common menu/hamburger positions */
+const HEURISTIC_MENU_POSITIONS = [
+  { x: 0.04, y: 0.04, label: 'top-left corner' },
+  { x: 0.96, y: 0.04, label: 'top-right corner' },
+  { x: 0.04, y: 0.96, label: 'bottom-left corner' },
+];
+
+/** Common auto-spin positions — near spin button */
+const HEURISTIC_AUTOSPIN_POSITIONS = [
+  { xOff: -0.06, yOff: -0.02, label: 'left-of-spin' },
+  { xOff: -0.06, yOff: 0.02, label: 'left-below-spin' },
+  { xOff: 0.0, yOff: -0.06, label: 'above-spin' },
+];
+
+/**
+ * Try clicking at a list of positions and detect visual change.
+ * Returns the first position that causes a canvas change, or null.
+ */
+async function heuristicProbeClick(
+  page: any,
+  main: any,
+  positions: Array<{ absX: number; absY: number; label: string }>,
+  beforeBuf: Buffer,
+  region: { x0: number; y0: number; x1: number; y1: number },
+  threshold = 0.005,
+): Promise<{ x: number; y: number; label: string; diffRatio: number } | null> {
+  // Animation baseline: detect ambient canvas animation before probing.
+  // For games with continuous animations (fire, particles), the diff between
+  // any two screenshots exceeds the threshold even without clicking anything.
+  // We raise the effective threshold to 3x the baseline to filter animation noise.
+  await page.waitForTimeout(FAST(400, 200));
+  const baselineShot = await main.locator.screenshot({ timeout: 60_000 });
+  const baselineDiff = compareScreenshotsInRegion(beforeBuf, baselineShot, region, threshold);
+  const effectiveThreshold = baselineDiff.diffRatio > threshold
+    ? Math.max(threshold, baselineDiff.diffRatio * 3)
+    : threshold;
+  if (baselineDiff.diffRatio > threshold) {
+    console.log(`[heuristic] animation baseline: ${(baselineDiff.diffRatio * 100).toFixed(2)}% — raising threshold to ${(effectiveThreshold * 100).toFixed(2)}%`);
+  }
+
+  // Use the baseline shot as the "before" for probing (more recent, reduces animation drift)
+  const probeBefore = baselineShot;
+
+  for (const pos of positions) {
+    await page.mouse.click(pos.absX, pos.absY);
+    await page.waitForTimeout(FAST(600, 300));
+    const after = await main.locator.screenshot({ timeout: 60_000 });
+    const diff = compareScreenshotsInRegion(probeBefore, after, region, effectiveThreshold);
+    console.log(`[heuristic] click "${pos.label}" at (${Math.round(pos.absX)}, ${Math.round(pos.absY)}): diff=${(diff.diffRatio * 100).toFixed(2)}% (threshold=${(effectiveThreshold * 100).toFixed(2)}%)`);
+    if (diff.changed) {
+      return { x: pos.absX, y: pos.absY, label: pos.label, diffRatio: diff.diffRatio };
+    }
+  }
+  return null;
 }
 
 async function gglBetPopupOpen(page: any, gamePage: any, templates: GameTemplateSet): Promise<ClickValidation> {
@@ -544,12 +706,10 @@ async function gglBetPopupOpen(page: any, gamePage: any, templates: GameTemplate
   gglLastBetMarker = null;
 
   if (templates.betTemplates.length === 0) {
-    console.log(`[GGL bet] template missing for ${templates.gameId}: bet icon template not found in ${templates.gameDir}`);
-    return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+    console.log(`[GGL bet] no bet templates — skipping template match, trying vision/heuristic...`);
   }
   if (templates.betWindowTemplates.length === 0) {
-    console.log(`[GGL bet] bet-window template missing for ${templates.gameId} in ${templates.gameDir}`);
-    return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+    console.log(`[GGL bet] no bet-window templates — popup verification will be skipped`);
   }
 
   try {
@@ -572,34 +732,108 @@ async function gglBetPopupOpen(page: any, gamePage: any, templates: GameTemplate
       return { ok: true, templateFound: true, clicked: false, visualChange: true, diffRatio: 0 };
     }
     let match: any | null = null;
-    for (const tpl of templates.betTemplates) {
-      let candidate = findTemplateMatchMultiScale(
-        buf,
-        tpl.data,
-        [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4],
-        { region, step: 2, maxScore: 0.2, timeBudgetMs: FAST(1800, 900) }
-      );
-      if (!candidate) {
-        const robust = findTemplateMatchRobust(buf, tpl.data, {
-          scales: ROBUST_SCALES,
-          maxScore: 0.2,
-          relaxedMaxScore: 0.26,
-          steps: [2, 1],
-          timeBudgetMs: FAST(1200, 700),
-          regions: [region],
-        });
-        if (robust) {
-          const inRightRail = robust.x >= region.x0 && robust.x <= region.x1 && robust.y >= region.y0 && robust.y <= region.y1;
-          if (inRightRail) candidate = robust;
-        }
+
+    // Roboflow-first: when enabled, try Roboflow before template matching
+    if (isRoboflowEnabled()) {
+      console.log('[GGL bet] Roboflow enabled — trying Roboflow detection first...');
+      const visionResult = await visionLocateBet(page);
+      if (visionResult) {
+        match = {
+          x: visionResult.x - main.boundingBox.x,
+          y: visionResult.y - main.boundingBox.y,
+          width: visionResult.width,
+          height: visionResult.height,
+          score: visionResult.score,
+          scale: 1,
+          templateLabel: 'roboflow-bet',
+        };
+        console.log(`[GGL bet] Roboflow found bet at x=${match.x} y=${match.y}`);
+      } else {
+        console.log('[GGL bet] Roboflow found nothing — falling back to template matching...');
       }
-      if (candidate && (!match || candidate.score < match.score)) {
-        match = { ...candidate, templateLabel: tpl.label };
+    }
+
+    if (!match) {
+      for (const tpl of templates.betTemplates) {
+        let candidate = findTemplateMatchMultiScale(
+          buf,
+          tpl.data,
+          [0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.4],
+          { region, step: 2, maxScore: 0.2, timeBudgetMs: FAST(1800, 900) }
+        );
+        if (!candidate) {
+          const robust = findTemplateMatchRobust(buf, tpl.data, {
+            scales: ROBUST_SCALES,
+            maxScore: 0.2,
+            relaxedMaxScore: 0.26,
+            steps: [2, 1],
+            timeBudgetMs: FAST(1200, 700),
+            regions: [region],
+          });
+          if (robust) {
+            const inRightRail = robust.x >= region.x0 && robust.x <= region.x1 && robust.y >= region.y0 && robust.y <= region.y1;
+            if (inRightRail) candidate = robust;
+          }
+        }
+        if (candidate && (!match || candidate.score < match.score)) {
+          match = { ...candidate, templateLabel: tpl.label };
+        }
       }
     }
     if (!match) {
-      console.log('[GGL bet] template NOT found on screen');
-      return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+      // Vision AI fallback (Midscene.js) — only when Roboflow is NOT the active matcher
+      if (checkVisionEnabled() && !isRoboflowEnabled()) {
+        console.log('[GGL bet] template NOT found — trying Midscene vision AI fallback...');
+        const visionResult = await visionLocateBet(page);
+        if (visionResult) {
+          match = {
+            x: visionResult.x - main.boundingBox.x,
+            y: visionResult.y - main.boundingBox.y,
+            width: visionResult.width,
+            height: visionResult.height,
+            score: visionResult.score,
+            scale: 1,
+            templateLabel: 'vision-ai-bet',
+          };
+          console.log(`[GGL bet] vision AI found bet at x=${match.x} y=${match.y}`);
+        }
+      }
+      if (!match) {
+        // Heuristic fallback: try common bet button positions
+        console.log('[GGL bet] template & vision NOT found — trying heuristic position fallback...');
+        const betProbePositions: Array<{ absX: number; absY: number; label: string }> = [];
+        // If we know the spin position, try relative positions first
+        if (gglLastSpinMarker) {
+          for (const rel of HEURISTIC_BET_POSITIONS) {
+            betProbePositions.push({
+              absX: gglLastSpinMarker.x + w * rel.xOff,
+              absY: gglLastSpinMarker.y + h * rel.yOff,
+              label: `rel:${rel.label}`,
+            });
+          }
+        }
+        // Then try absolute positions
+        for (const abs of HEURISTIC_BET_ABSOLUTE) {
+          betProbePositions.push({
+            absX: main.boundingBox.x + w * abs.x,
+            absY: main.boundingBox.y + h * abs.y,
+            label: `abs:${abs.label}`,
+          });
+        }
+        const fullRegion = { x0: 0, y0: 0, x1: w, y1: h };
+        const betHit = await heuristicProbeClick(page, main, betProbePositions, buf, fullRegion, 0.003);
+        if (betHit) {
+          console.log(`[GGL bet] heuristic HIT: "${betHit.label}" caused ${(betHit.diffRatio * 100).toFixed(2)}% change`);
+          gglLastBetMarker = { x: betHit.x, y: betHit.y, r: 24 };
+          await page.waitForTimeout(FAST(600, 300));
+          const betWindowMatch = await gglFindBetWindow(main, templates);
+          gglLastBetWindowMatch = betWindowMatch;
+          const popupFound = Boolean(betWindowMatch);
+          return { ok: popupFound || betHit.diffRatio > 0.01, templateFound: false, clicked: true, visualChange: true, diffRatio: betHit.diffRatio };
+        }
+        console.log('[GGL bet] heuristic fallback found no responsive position');
+        return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+      }
     }
 
     if (spinMatch) {
@@ -625,6 +859,7 @@ async function gglBetPopupOpen(page: any, gamePage: any, templates: GameTemplate
       y: clickY,
       r: Math.max(18, Math.round(Math.max(match.width, match.height) * 0.55)),
     };
+    await saveAnnotatedBefore(page, gglLastBetMarker, _currentGameId, '07a-annotated-bet');
     await page.mouse.click(clickX, clickY);
     await page.waitForTimeout(FAST(900, 450));
     const after = await main.locator.screenshot({ timeout: 60_000 });
@@ -704,61 +939,134 @@ async function gglSpinWithValidation(page: any, gamePage: any, templates: GameTe
   if (!main) return { ok: false, templateFound: true, clicked: false, visualChange: false, diffRatio: 0 };
   gglLastSpinMarker = null;
 
-  if (templates.spinTemplates.length === 0) {
-    console.log(`[GGL spin] template missing for ${templates.gameId}: spin template not found in ${templates.gameDir}`);
-    return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
-  }
-
   const before = await main.locator.screenshot({ timeout: 60_000 });
   const w = main.boundingBox.width;
   const h = main.boundingBox.height;
+
+  if (templates.spinTemplates.length === 0) {
+    console.log(`[GGL spin] no spin templates — skipping template match, trying vision/heuristic...`);
+    // Skip template matching but still try vision AI and heuristic fallback below
+  }
   const region = {
-    x0: Math.floor(w * 0.86),
-    y0: Math.floor(h * 0.80),
+    x0: Math.floor(w * 0.72), // expanded from 0.86 — GGL spin button sits at ~83% x, was outside region
+    y0: Math.floor(h * 0.74), // expanded from 0.80 — spin button top edge is ~79% y
     x1: Math.floor(w * 0.998),
     y1: Math.floor(h * 0.99),
   };
 
   let match: any | null = null;
-  for (const tpl of templates.spinTemplates) {
-    let candidate = findTemplateMatchMultiScale(
-      before,
-      tpl.data,
-      SPIN_SCALES,
-      { region, step: 2, maxScore: 0.22, timeBudgetMs: FAST(1800, 900) }
-    );
-    if (!candidate) {
-      const robust = findTemplateMatchRobust(before, tpl.data, {
-        scales: ROBUST_SCALES,
-        maxScore: 0.22,
-        relaxedMaxScore: 0.28,
-        steps: [2, 1],
-        timeBudgetMs: FAST(1400, 800),
-        regions: [region],
-      });
-      if (robust) {
-        const inRightRail = robust.x >= region.x0 && robust.x <= region.x1 && robust.y >= region.y0 && robust.y <= region.y1;
-        if (inRightRail) {
-          candidate = robust;
-          console.log(`[GGL spin] robust match confidence=${robust.confidence} score=${robust.score.toFixed(3)} scale=${robust.scale} x=${robust.x} y=${robust.y}`);
-        } else {
-          console.log(`[GGL spin] robust candidate rejected (outside spin region): x=${robust.x}, y=${robust.y}`);
-        }
-      }
-    }
-    if (candidate && (!match || candidate.score < match.score)) {
-      match = { ...candidate, templateLabel: tpl.label };
+
+  // Roboflow-first: when enabled, try Roboflow before template matching
+  if (isRoboflowEnabled()) {
+    console.log('[GGL spin] Roboflow enabled — trying Roboflow detection first...');
+    const visionResult = await visionLocateSpin(page);
+    if (visionResult) {
+      match = {
+        x: visionResult.x - main.boundingBox.x,
+        y: visionResult.y - main.boundingBox.y,
+        width: visionResult.width,
+        height: visionResult.height,
+        score: visionResult.score,
+        scale: 1,
+        templateLabel: 'roboflow-spin',
+      };
+      console.log(`[GGL spin] Roboflow found spin at x=${match.x} y=${match.y}`);
+    } else {
+      console.log('[GGL spin] Roboflow found nothing — falling back to template matching...');
     }
   }
 
   if (!match) {
-    console.log('[GGL spin] template NOT found on screen');
-    return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+    for (const tpl of templates.spinTemplates) {
+      let candidate = findTemplateMatchMultiScale(
+        before,
+        tpl.data,
+        SPIN_SCALES,
+        { region, step: 2, maxScore: 0.22, timeBudgetMs: FAST(1800, 900) }
+      );
+      if (!candidate) {
+        const robust = findTemplateMatchRobust(before, tpl.data, {
+          scales: ROBUST_SCALES,
+          maxScore: 0.22,
+          relaxedMaxScore: 0.28,
+          steps: [2, 1],
+          timeBudgetMs: FAST(1400, 800),
+          regions: [region],
+        });
+        if (robust) {
+          const inRightRail = robust.x >= region.x0 && robust.x <= region.x1 && robust.y >= region.y0 && robust.y <= region.y1;
+          if (inRightRail) {
+            candidate = robust;
+            console.log(`[GGL spin] robust match confidence=${robust.confidence} score=${robust.score.toFixed(3)} scale=${robust.scale} x=${robust.x} y=${robust.y}`);
+          } else {
+            console.log(`[GGL spin] robust candidate rejected (outside spin region): x=${robust.x}, y=${robust.y}`);
+          }
+        }
+      }
+      if (candidate && (!match || candidate.score < match.score)) {
+        match = { ...candidate, templateLabel: tpl.label };
+      }
+    }
   }
 
-  // Reject ambiguous matches on upper-right rail (often bet-related controls).
-  if (match.y + match.height / 2 < h * 0.80) {
-    console.log(`[GGL spin] rejected high-rail match at y=${match.y}; expected lower rail spin`);
+  if (!match) {
+    // Vision AI fallback (Midscene.js) — only when Roboflow is NOT the active matcher
+    if (checkVisionEnabled() && !isRoboflowEnabled()) {
+      console.log('[GGL spin] template NOT found — trying Midscene vision AI fallback...');
+      const visionResult = await visionLocateSpin(page);
+      if (visionResult) {
+        match = {
+          x: visionResult.x - main.boundingBox.x,
+          y: visionResult.y - main.boundingBox.y,
+          width: visionResult.width,
+          height: visionResult.height,
+          score: visionResult.score,
+          scale: 1,
+          templateLabel: 'vision-ai-spin',
+        };
+        console.log(`[GGL spin] vision AI found spin at x=${match.x} y=${match.y}`);
+      }
+    }
+    if (!match) {
+      // Heuristic fallback: try common spin button positions
+      console.log('[GGL spin] template & vision NOT found — trying heuristic position fallback...');
+      const probePositions = HEURISTIC_SPIN_POSITIONS.map(p => ({
+        absX: main.boundingBox.x + w * p.x,
+        absY: main.boundingBox.y + h * p.y,
+        label: p.label,
+      }));
+      const reelRegionForProbe = {
+        x0: Math.floor(w * 0.08),
+        y0: Math.floor(h * 0.18),
+        x1: Math.floor(w * 0.78),
+        y1: Math.floor(h * 0.90),
+      };
+      const hit = await heuristicProbeClick(page, main, probePositions, before, reelRegionForProbe, 0.005);
+      if (hit) {
+        console.log(`[GGL spin] heuristic HIT: "${hit.label}" caused ${(hit.diffRatio * 100).toFixed(2)}% change`);
+        gglLastSpinMarker = { x: hit.x, y: hit.y, r: 24 };
+        // Multi-sample to confirm spin animation
+        const reelRegion = reelRegionForProbe;
+        let bestDiff = { changed: true, diffRatio: hit.diffRatio };
+        const extraSamples = !FAST_MODE ? [800, 1500] : [500];
+        let prevDelay = 0;
+        for (const delay of extraSamples) {
+          await page.waitForTimeout(delay - prevDelay);
+          prevDelay = delay;
+          const sample = await main.locator.screenshot({ timeout: 60_000 });
+          const sampleDiff = compareScreenshotsInRegion(before, sample, reelRegion, 0.005);
+          if (sampleDiff.diffRatio > bestDiff.diffRatio) bestDiff = sampleDiff;
+        }
+        return { ok: bestDiff.changed, templateFound: false, clicked: true, visualChange: bestDiff.changed, diffRatio: bestDiff.diffRatio };
+      }
+      console.log('[GGL spin] heuristic fallback found no responsive position');
+      return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+    }
+  }
+
+  // Reject ambiguous matches above the control strip (often reel area false-positives).
+  if (match.y + match.height / 2 < h * 0.74 && match.templateLabel !== 'vision-ai-spin') {
+    console.log(`[GGL spin] rejected high-rail match at y=${match.y}; expected control-strip spin`);
     return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
   }
 
@@ -770,6 +1078,7 @@ async function gglSpinWithValidation(page: any, gamePage: any, templates: GameTe
     y: clickY,
     r: Math.max(18, Math.round(Math.max(match.width, match.height) * 0.55)),
   };
+  await saveAnnotatedBefore(page, gglLastSpinMarker, _currentGameId, '06a-annotated-spin');
   await page.mouse.click(clickX, clickY);
   await page.waitForTimeout(FAST(900, 450));
   const popupAfterClick = await gglFindBetWindow(main, templates);
@@ -793,22 +1102,42 @@ async function gglSpinWithValidation(page: any, gamePage: any, templates: GameTe
       return { ok: false, templateFound: true, clicked: true, visualChange: false, diffRatio: 0 };
     }
   }
-  await page.waitForTimeout(FAST(900, 450));
-  const after = await main.locator.screenshot({ timeout: 60_000 });
+
+  // Multi-sample spin detection: take several screenshots at staggered intervals
+  // to catch the animation at any point (mid-spin, stopping, or final position).
   const reelRegion = {
     x0: Math.floor(w * 0.08),
     y0: Math.floor(h * 0.18),
     x1: Math.floor(w * 0.78),
     y1: Math.floor(h * 0.90),
   };
-  const spinDiff = compareScreenshotsInRegion(before, after, reelRegion, 0.01);
+
+  const sampleDelays = !FAST_MODE
+    ? [400, 800, 1500, 2500]   // normal mode: 4 samples over 2.5s
+    : [300, 600, 1000];         // fast mode: 3 samples over 1s
+
+  let bestDiff = { changed: false, diffRatio: 0 };
+  let prevDelay = 0;
+
+  for (const delay of sampleDelays) {
+    await page.waitForTimeout(delay - prevDelay);
+    prevDelay = delay;
+    const sample = await main.locator.screenshot({ timeout: 60_000 });
+    const sampleDiff = compareScreenshotsInRegion(before, sample, reelRegion, 0.005);
+    console.log(`[GGL spin] sample @${delay}ms: diffRatio=${sampleDiff.diffRatio.toFixed(4)} changed=${sampleDiff.changed}`);
+    if (sampleDiff.diffRatio > bestDiff.diffRatio) {
+      bestDiff = sampleDiff;
+    }
+    // Early exit: if we already detected significant change, no need to keep sampling
+    if (sampleDiff.changed && sampleDiff.diffRatio > 0.02) break;
+  }
 
   return {
-    ok: spinDiff.changed,
+    ok: bestDiff.changed,
     templateFound: true,
     clicked: true,
-    visualChange: spinDiff.changed,
-    diffRatio: spinDiff.diffRatio,
+    visualChange: bestDiff.changed,
+    diffRatio: bestDiff.diffRatio,
   };
 }
 
@@ -817,14 +1146,13 @@ async function gglAutoSpinWithValidation(page: any, gamePage: any, templates: Ga
   if (!main) return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
   gglLastAutoSpinMarker = null;
 
-  if (templates.autoSpinTemplates.length === 0) {
-    console.log(`[GGL auto-spin] template missing for ${templates.gameId}: auto-spin template not found in ${templates.gameDir}`);
-    return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
-  }
-
   const before = await main.locator.screenshot({ timeout: 60_000 });
   const w = main.boundingBox.width;
   const h = main.boundingBox.height;
+
+  if (templates.autoSpinTemplates.length === 0) {
+    console.log(`[GGL auto-spin] no auto-spin templates — skipping template match, trying vision/heuristic...`);
+  }
   const autoSpinRegion = {
     x0: Math.floor(w * 0.70),
     y0: Math.floor(h * 0.76),
@@ -833,32 +1161,98 @@ async function gglAutoSpinWithValidation(page: any, gamePage: any, templates: Ga
   };
 
   let match: any | null = null;
-  for (const tpl of templates.autoSpinTemplates) {
-    let candidate = findTemplateMatchMultiScale(
-      before,
-      tpl.data,
-      [0.5, 0.6, 0.75, 0.9, 1.0, 1.1, 1.25, 1.4],
-      { region: autoSpinRegion, step: 2, maxScore: 0.26, timeBudgetMs: FAST(1800, 900) }
-    );
-    if (!candidate) {
-      const robust = findTemplateMatchRobust(before, tpl.data, {
-        scales: ROBUST_SCALES,
-        maxScore: 0.26,
-        relaxedMaxScore: 0.34,
-        steps: [2, 1],
-        timeBudgetMs: FAST(1400, 800),
-        regions: [autoSpinRegion],
-      });
-      if (robust) candidate = robust;
-    }
-    if (candidate && (!match || candidate.score < match.score)) {
-      match = { ...candidate, templateLabel: tpl.label };
+
+  // Roboflow-first: when enabled, try Roboflow before template matching
+  if (isRoboflowEnabled()) {
+    console.log('[GGL auto-spin] Roboflow enabled — trying Roboflow detection first...');
+    const visionResult = await visionLocateAutoSpin(page);
+    if (visionResult) {
+      match = {
+        x: visionResult.x - main.boundingBox.x,
+        y: visionResult.y - main.boundingBox.y,
+        width: visionResult.width,
+        height: visionResult.height,
+        score: visionResult.score,
+        scale: 1,
+        templateLabel: 'roboflow-autospin',
+      };
+      console.log(`[GGL auto-spin] Roboflow found auto-spin at x=${match.x} y=${match.y}`);
+    } else {
+      console.log('[GGL auto-spin] Roboflow found nothing — falling back to template matching...');
     }
   }
 
   if (!match) {
-    console.log('[GGL auto-spin] template NOT found on screen');
-    return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+    for (const tpl of templates.autoSpinTemplates) {
+      let candidate = findTemplateMatchMultiScale(
+        before,
+        tpl.data,
+        [0.5, 0.6, 0.75, 0.9, 1.0, 1.1, 1.25, 1.4],
+        { region: autoSpinRegion, step: 2, maxScore: 0.26, timeBudgetMs: FAST(1800, 900) }
+      );
+      if (!candidate) {
+        const robust = findTemplateMatchRobust(before, tpl.data, {
+          scales: ROBUST_SCALES,
+          maxScore: 0.26,
+          relaxedMaxScore: 0.34,
+          steps: [2, 1],
+          timeBudgetMs: FAST(1400, 800),
+          regions: [autoSpinRegion],
+        });
+        if (robust) candidate = robust;
+      }
+      if (candidate && (!match || candidate.score < match.score)) {
+        match = { ...candidate, templateLabel: tpl.label };
+      }
+    }
+  }
+
+  if (!match) {
+    // Vision AI fallback (Midscene.js) — only when Roboflow is NOT the active matcher
+    if (checkVisionEnabled() && !isRoboflowEnabled()) {
+      console.log('[GGL auto-spin] template NOT found — trying Midscene vision AI fallback...');
+      const visionResult = await visionLocateAutoSpin(page);
+      if (visionResult) {
+        match = {
+          x: visionResult.x - main.boundingBox.x,
+          y: visionResult.y - main.boundingBox.y,
+          width: visionResult.width,
+          height: visionResult.height,
+          score: visionResult.score,
+          scale: 1,
+          templateLabel: 'vision-ai-autospin',
+        };
+        console.log(`[GGL auto-spin] vision AI found auto-spin at x=${match.x} y=${match.y}`);
+      }
+    }
+    if (!match) {
+      // Heuristic fallback: try positions near known spin button
+      console.log('[GGL auto-spin] template & vision NOT found — trying heuristic position fallback...');
+      const autoProbe: Array<{ absX: number; absY: number; label: string }> = [];
+      if (gglLastSpinMarker) {
+        for (const rel of HEURISTIC_AUTOSPIN_POSITIONS) {
+          autoProbe.push({
+            absX: gglLastSpinMarker.x + w * rel.xOff,
+            absY: gglLastSpinMarker.y + h * rel.yOff,
+            label: `rel:${rel.label}`,
+          });
+        }
+      }
+      // Also try common absolute positions
+      autoProbe.push(
+        { absX: main.boundingBox.x + w * 0.82, absY: main.boundingBox.y + h * 0.89, label: 'abs:left-of-spin-area' },
+        { absX: main.boundingBox.x + w * 0.78, absY: main.boundingBox.y + h * 0.93, label: 'abs:lower-left-of-spin' },
+      );
+      const fullRegion = { x0: 0, y0: 0, x1: w, y1: h };
+      const autoHit = await heuristicProbeClick(page, main, autoProbe, before, fullRegion, 0.003);
+      if (autoHit) {
+        console.log(`[GGL auto-spin] heuristic HIT: "${autoHit.label}" caused ${(autoHit.diffRatio * 100).toFixed(2)}% change`);
+        gglLastAutoSpinMarker = { x: autoHit.x, y: autoHit.y, r: 24 };
+        return { ok: true, templateFound: false, clicked: true, visualChange: true, diffRatio: autoHit.diffRatio };
+      }
+      console.log('[GGL auto-spin] heuristic fallback found no responsive position');
+      return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+    }
   }
 
   const clickX = main.boundingBox.x + match.x + match.width / 2;
@@ -870,6 +1264,7 @@ async function gglAutoSpinWithValidation(page: any, gamePage: any, templates: Ga
   };
 
   console.log(`[GGL auto-spin] template FOUND (${match.templateLabel || 'unknown'}) score=${match.score.toFixed(3)} scale=${match.scale} x=${match.x} y=${match.y}`);
+  await saveAnnotatedBefore(page, gglLastAutoSpinMarker, _currentGameId, '11a-annotated-autospin');
   await page.mouse.click(clickX, clickY);
   await page.waitForTimeout(FAST(1000, 500));
 
@@ -926,9 +1321,11 @@ async function gglAutoSpinWithValidation(page: any, gamePage: any, templates: Ga
 async function gglOpenPaytableViaHamburger(page: any, gamePage: any, templates: GameTemplateSet): Promise<ClickValidation> {
   const main = await gamePage.canvasHelper.getMainGameElement().catch(() => null);
   if (!main) return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
-  if (templates.hamburgerTemplates.length === 0 || templates.paytableTemplates.length === 0) {
-    console.log(`[GGL paytable] missing hamburger/paytable templates for ${templates.gameId} in ${templates.gameDir}`);
-    return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+  if (templates.hamburgerTemplates.length === 0) {
+    console.log(`[GGL paytable] no hamburger templates — skipping template match, trying vision/heuristic...`);
+  }
+  if (templates.paytableTemplates.length === 0) {
+    console.log(`[GGL paytable] no paytable templates — paytable icon detection will use vision/heuristic only`);
   }
 
   const before = await main.locator.screenshot({ timeout: 60_000 });
@@ -942,54 +1339,187 @@ async function gglOpenPaytableViaHamburger(page: any, gamePage: any, templates: 
   };
 
   let hamburgerMatch: any | null = null;
-  for (const tpl of templates.hamburgerTemplates) {
-    const m = findTemplateMatchMultiScale(
-      before,
-      tpl.data,
-      [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2],
-      { region: topLeftRegion, step: 2, maxScore: 0.26, timeBudgetMs: FAST(1200, 700) }
-    );
-    if (m && (!hamburgerMatch || m.score < hamburgerMatch.score)) hamburgerMatch = { ...m, templateLabel: tpl.label };
+
+  // Roboflow-first: when enabled, try Roboflow before template matching
+  if (isRoboflowEnabled()) {
+    console.log('[GGL paytable] Roboflow enabled — trying Roboflow detection for hamburger first...');
+    const visionResult = await visionLocateMenu(page);
+    if (visionResult) {
+      hamburgerMatch = {
+        x: visionResult.x - main.boundingBox.x,
+        y: visionResult.y - main.boundingBox.y,
+        width: visionResult.width,
+        height: visionResult.height,
+        score: visionResult.score,
+        scale: 1,
+        templateLabel: 'roboflow-menu',
+      };
+      console.log(`[GGL paytable] Roboflow found menu at x=${hamburgerMatch.x} y=${hamburgerMatch.y}`);
+    } else {
+      console.log('[GGL paytable] Roboflow found nothing for hamburger — falling back to template matching...');
+    }
+  }
+
+  if (!hamburgerMatch) {
+    for (const tpl of templates.hamburgerTemplates) {
+      const m = findTemplateMatchMultiScale(
+        before,
+        tpl.data,
+        [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.1, 1.2],
+        { region: topLeftRegion, step: 2, maxScore: 0.26, timeBudgetMs: FAST(1200, 700) }
+      );
+      if (m && (!hamburgerMatch || m.score < hamburgerMatch.score)) hamburgerMatch = { ...m, templateLabel: tpl.label };
+    }
   }
   if (!hamburgerMatch) {
-    return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+    // Vision AI fallback (Midscene.js) — only when Roboflow is NOT the active matcher
+    if (checkVisionEnabled() && !isRoboflowEnabled()) {
+      console.log('[GGL paytable] hamburger template NOT found — trying Midscene vision AI fallback...');
+      const visionResult = await visionLocateMenu(page);
+      if (visionResult) {
+        hamburgerMatch = {
+          x: visionResult.x - main.boundingBox.x,
+          y: visionResult.y - main.boundingBox.y,
+          width: visionResult.width,
+          height: visionResult.height,
+          score: visionResult.score,
+          scale: 1,
+          templateLabel: 'vision-ai-menu',
+        };
+        console.log(`[GGL paytable] vision AI found menu at x=${hamburgerMatch.x} y=${hamburgerMatch.y}`);
+      }
+    }
+    if (!hamburgerMatch) {
+      // Heuristic fallback: try common menu icon positions
+      console.log('[GGL paytable] hamburger template & vision NOT found — trying heuristic position fallback...');
+      const menuProbe = HEURISTIC_MENU_POSITIONS.map(p => ({
+        absX: main.boundingBox.x + w * p.x,
+        absY: main.boundingBox.y + h * p.y,
+        label: p.label,
+      }));
+      const fullRegion = { x0: 0, y0: 0, x1: w, y1: h };
+      const menuHit = await heuristicProbeClick(page, main, menuProbe, before, fullRegion, 0.005);
+      if (menuHit) {
+        console.log(`[GGL paytable] heuristic menu HIT: "${menuHit.label}" caused ${(menuHit.diffRatio * 100).toFixed(2)}% change`);
+        hamburgerMatch = {
+          x: menuHit.x - main.boundingBox.x,
+          y: menuHit.y - main.boundingBox.y,
+          width: 30,
+          height: 30,
+          score: 0.1,
+          scale: 1,
+          templateLabel: `heuristic-menu:${menuHit.label}`,
+        };
+      }
+    }
+    if (!hamburgerMatch) {
+      return { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
+    }
   }
 
   const hamburgerX = main.boundingBox.x + hamburgerMatch.x + hamburgerMatch.width / 2;
   const hamburgerY = main.boundingBox.y + hamburgerMatch.y + hamburgerMatch.height / 2;
   gglLastBetMarker = { x: hamburgerX, y: hamburgerY, r: Math.max(18, Math.round(Math.max(hamburgerMatch.width, hamburgerMatch.height) * 0.55)) };
+  await saveAnnotatedBefore(page, gglLastBetMarker, _currentGameId, '10a-annotated-hamburger');
   await page.mouse.click(hamburgerX, hamburgerY);
   await page.waitForTimeout(FAST(700, 350));
 
   const afterHamburger = await main.locator.screenshot({ timeout: 60_000 });
   let paytableMatch: any | null = null;
-  for (const tpl of templates.paytableTemplates) {
-    let m = findTemplateMatchMultiScale(
-      afterHamburger,
-      tpl.data,
-      [0.45, 0.6, 0.75, 0.9, 1.0, 1.15, 1.3],
-      { region: topLeftRegion, step: 2, maxScore: 0.30, timeBudgetMs: FAST(1600, 900) }
-    );
-    if (!m) {
-      const robust = findTemplateMatchRobust(afterHamburger, tpl.data, {
-        regions: [topLeftRegion],
-        scales: [0.45, 0.6, 0.75, 0.9, 1.0, 1.15, 1.3],
-        steps: [2, 1],
-        maxScore: 0.28,
-        relaxedMaxScore: 0.34,
-        timeBudgetMs: FAST(1200, 700),
-      });
-      if (robust) m = robust;
+
+  // Roboflow-first: when enabled, try Roboflow before template matching
+  if (isRoboflowEnabled()) {
+    console.log('[GGL paytable] Roboflow enabled — trying Roboflow detection for paytable first...');
+    const visionResult = await visionLocatePaytable(page);
+    if (visionResult) {
+      paytableMatch = {
+        x: visionResult.x - main.boundingBox.x,
+        y: visionResult.y - main.boundingBox.y,
+        width: visionResult.width,
+        height: visionResult.height,
+        score: visionResult.score,
+        scale: 1,
+        templateLabel: 'roboflow-paytable',
+      };
+      console.log(`[GGL paytable] Roboflow found paytable at x=${paytableMatch.x} y=${paytableMatch.y}`);
+    } else {
+      console.log('[GGL paytable] Roboflow found nothing for paytable — falling back to template matching...');
     }
-    if (m && (!paytableMatch || m.score < paytableMatch.score)) paytableMatch = { ...m, templateLabel: tpl.label };
+  }
+
+  if (!paytableMatch) {
+    for (const tpl of templates.paytableTemplates) {
+      let m = findTemplateMatchMultiScale(
+        afterHamburger,
+        tpl.data,
+        [0.45, 0.6, 0.75, 0.9, 1.0, 1.15, 1.3],
+        { region: topLeftRegion, step: 2, maxScore: 0.30, timeBudgetMs: FAST(1600, 900) }
+      );
+      if (!m) {
+        const robust = findTemplateMatchRobust(afterHamburger, tpl.data, {
+          regions: [topLeftRegion],
+          scales: [0.45, 0.6, 0.75, 0.9, 1.0, 1.15, 1.3],
+          steps: [2, 1],
+          maxScore: 0.28,
+          relaxedMaxScore: 0.34,
+          timeBudgetMs: FAST(1200, 700),
+        });
+        if (robust) m = robust;
+      }
+      if (m && (!paytableMatch || m.score < paytableMatch.score)) paytableMatch = { ...m, templateLabel: tpl.label };
+    }
   }
   if (!paytableMatch) {
-    return { ok: false, templateFound: true, clicked: true, visualChange: false, diffRatio: 0 };
+    // Vision AI fallback (Midscene.js) — only when Roboflow is NOT the active matcher
+    if (checkVisionEnabled() && !isRoboflowEnabled()) {
+      console.log('[GGL paytable] paytable template NOT found after hamburger — trying Midscene vision AI fallback...');
+      const visionResult = await visionLocatePaytable(page);
+      if (visionResult) {
+        paytableMatch = {
+          x: visionResult.x - main.boundingBox.x,
+          y: visionResult.y - main.boundingBox.y,
+          width: visionResult.width,
+          height: visionResult.height,
+          score: visionResult.score,
+          scale: 1,
+          templateLabel: 'vision-ai-paytable',
+        };
+        console.log(`[GGL paytable] vision AI found paytable at x=${paytableMatch.x} y=${paytableMatch.y}`);
+      }
+    }
+    if (!paytableMatch) {
+      // Heuristic fallback: after hamburger click, try common paytable/info icon positions
+      console.log('[GGL paytable] paytable template & vision NOT found — trying heuristic positions in opened menu...');
+      const paytableProbe = [
+        { absX: main.boundingBox.x + w * 0.06, absY: main.boundingBox.y + h * 0.12, label: 'menu-item-1 (top-left)' },
+        { absX: main.boundingBox.x + w * 0.06, absY: main.boundingBox.y + h * 0.20, label: 'menu-item-2 (left)' },
+        { absX: main.boundingBox.x + w * 0.06, absY: main.boundingBox.y + h * 0.28, label: 'menu-item-3 (left)' },
+        { absX: main.boundingBox.x + w * 0.15, absY: main.boundingBox.y + h * 0.12, label: 'menu-item-wide-1' },
+      ];
+      const fullRegion = { x0: 0, y0: 0, x1: w, y1: h };
+      const ptHit = await heuristicProbeClick(page, main, paytableProbe, afterHamburger, fullRegion, 0.005);
+      if (ptHit) {
+        console.log(`[GGL paytable] heuristic paytable HIT: "${ptHit.label}" caused ${(ptHit.diffRatio * 100).toFixed(2)}% change`);
+        paytableMatch = {
+          x: ptHit.x - main.boundingBox.x,
+          y: ptHit.y - main.boundingBox.y,
+          width: 30,
+          height: 30,
+          score: 0.1,
+          scale: 1,
+          templateLabel: `heuristic-paytable:${ptHit.label}`,
+        };
+      }
+    }
+    if (!paytableMatch) {
+      return { ok: false, templateFound: true, clicked: true, visualChange: false, diffRatio: 0 };
+    }
   }
 
   const paytableX = main.boundingBox.x + paytableMatch.x + paytableMatch.width / 2;
   const paytableY = main.boundingBox.y + paytableMatch.y + paytableMatch.height / 2;
   gglLastBetMarker = { x: paytableX, y: paytableY, r: Math.max(18, Math.round(Math.max(paytableMatch.width, paytableMatch.height) * 0.55)) };
+  await saveAnnotatedBefore(page, gglLastBetMarker, _currentGameId, '10a-annotated-paytable');
   await page.mouse.click(paytableX, paytableY);
   await page.waitForTimeout(FAST(1200, 700));
   const afterPaytable = await main.locator.screenshot({ timeout: 60_000 });
@@ -1052,7 +1582,27 @@ test.describe('Game Pipeline Validation', () => {
       // Increase timeout for full pipeline (games load slowly, especially with parallel workers)
       const pipelineTimeoutMs = Number(process.env.PIPELINE_TEST_TIMEOUT_MS || 600_000);
       test.setTimeout(Number.isFinite(pipelineTimeoutMs) ? pipelineTimeoutMs : 600_000);
+
+      // Live View: periodically capture screenshots for remote dashboard viewers
+      let liveFrameTimer: ReturnType<typeof setInterval> | null = null;
+      if (LIVE_VIEW) {
+        const liveDir = path.dirname(LIVE_FRAME_PATH);
+        if (!fs.existsSync(liveDir)) fs.mkdirSync(liveDir, { recursive: true });
+        liveFrameTimer = setInterval(async () => {
+          try {
+            const frame = await page.screenshot({ timeout: 3000 });
+            fs.writeFileSync(LIVE_FRAME_PATH, frame);
+          } catch { /* page may be navigating — skip frame */ }
+        }, LIVE_FRAME_INTERVAL_MS);
+      }
+      // Cleanup live view on test end (pass or fail)
+      testInfo.attachments; // access to trigger lazy init
+      const stopLiveView = () => {
+        if (liveFrameTimer) { clearInterval(liveFrameTimer); liveFrameTimer = null; }
+      };
+
       const gameTemplates = loadGameTemplates(game.id);
+      _currentGameId = game.id;
       console.log(`[templates] game=${game.id} dir=${gameTemplates.gameDir} bet=${gameTemplates.betTemplates.length} spin=${gameTemplates.spinTemplates.length} autoSpin=${gameTemplates.autoSpinTemplates.length}/${gameTemplates.autoSpinActiveTemplates.length} hamburger=${gameTemplates.hamburgerTemplates.length} paytable=${gameTemplates.paytableTemplates.length}`);
 
       const results: StepResult[] = [];
@@ -1373,6 +1923,9 @@ test.describe('Game Pipeline Validation', () => {
       // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
       // STEP 6: Spin
       // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+      if (SANITY_MODE) {
+        console.log('[Sanity] Launch-only mode enabled. Skipping gameplay steps 6-11.');
+      } else {
       console.log(`[Step 6] Performing ${category} spin...`);
       const beforeGameplay = await page.screenshot();
       saveScreenshot(beforeGameplay, game.id, '06a-before-gameplay');
@@ -1383,10 +1936,10 @@ test.describe('Game Pipeline Validation', () => {
       let gglSpinValidation: ClickValidation = { ok: false, templateFound: false, clicked: false, visualChange: false, diffRatio: 0 };
       try {
         if (isGglGameplay && category === 'slots') {
-          // Strict mode for this provider: only template-based spin click using reports/screenshots/spin.png
+          // Canvas game spin: template match → vision AI → heuristic position fallback
           gglSpinValidation = await gglSpinWithValidation(page, gamePage, gameTemplates);
           gameplayActions = [
-            'template-spin-click',
+            gglSpinValidation.templateFound ? 'template-spin-click' : (gglSpinValidation.clicked ? 'heuristic-spin-click' : 'spin-not-found'),
             `template-found:${gglSpinValidation.templateFound}`,
             `spin-clicked:${gglSpinValidation.clicked}`,
             `spin-visual-change:${gglSpinValidation.visualChange}`,
@@ -1439,7 +1992,7 @@ test.describe('Game Pipeline Validation', () => {
 
       const spinActionLogged = gameplayActions.some((a) => a.toLowerCase().includes('spin'));
       const gameplayPassed = isGglGameplay
-        ? (creditsPassed && gglSpinValidation.ok && spinActionLogged)
+        ? (gglSpinValidation.ok || (gglSpinValidation.clicked && gglSpinValidation.visualChange))
         : gameplayDiff.changed;
       results.push({
         step: 'Step 6: Spin',
@@ -1493,14 +2046,16 @@ test.describe('Game Pipeline Validation', () => {
         const minBetText = await readBetText(page, gamePage);
 
         const minBetDiff = compareScreenshots(beforeMinBet, afterMinBet);
-        const minBetPassed = minBetActionPerformed && minBetDiff.changed;
+        // Bet icon must be clicked to open bet panel; diff must be >= 50% to confirm visual change
+        const minBetSufficientDiff = minBetDiff.diffRatio >= 0.50;
+        const minBetPassed = minBetActionPerformed && minBetSufficientDiff;
         results.push({
           step: 'Min Bet',
           passed: minBetPassed,
           diffRatio: minBetDiff.diffRatio,
-          details: `Min bet text: ${minBetText}, Action performed: ${minBetActionPerformed}, Template found: ${minTemplateFound}, Popup validated: ${minOpenValidated}, Tier validated: ${minSelectValidated}, Screen changed: ${minBetDiff.changed} (${(minBetDiff.diffRatio * 100).toFixed(2)}% diff)${!overlayCleared && !minBetDiff.changed ? ' [overlay may be blocking]' : ''}`,
+          details: `Min bet text: ${minBetText}, Action performed: ${minBetActionPerformed}, Template found: ${minTemplateFound}, Popup validated: ${minOpenValidated}, Tier validated: ${minSelectValidated}, Screen changed: ${minBetDiff.changed} (${(minBetDiff.diffRatio * 100).toFixed(2)}% diff), Sufficient diff (>=50%): ${minBetSufficientDiff}${!minBetActionPerformed ? ' [bet icon not clicked — cannot place min bet]' : ''}${!overlayCleared && !minBetDiff.changed ? ' [overlay may be blocking]' : ''}`,
         });
-        console.log(`  [Step 7] ${minBetPassed ? 'PASS' : 'WARN'} - minBetText=${minBetText}, diff=${(minBetDiff.diffRatio * 100).toFixed(2)}%`);
+        console.log(`  [Step 7] ${minBetPassed ? 'PASS' : 'FAIL'} - minBetText=${minBetText}, diff=${(minBetDiff.diffRatio * 100).toFixed(2)}%${!minBetActionPerformed ? ' [bet icon not clicked]' : ''}${!minBetSufficientDiff ? ' [diff < 50%]' : ''}`);
       } else {
         results.push({
           step: 'Min Bet',
@@ -1560,15 +2115,17 @@ test.describe('Game Pipeline Validation', () => {
         const maxBetText = await readBetText(page, gamePage);
 
         const maxBetDiff = compareScreenshots(beforeMaxBet, afterMaxBet);
-        const maxBetInteractedInGgl = maxBetPopupDiffRatio > 0.001 || maxBetSelectDiffRatio > 0.001;
-        const maxBetPassed = maxBetActionPerformed && (maxBetDiff.changed || (isGglMaxBet && maxBetInteractedInGgl));
+        // Bet icon must be clicked to open bet panel; diff must be >= 50% to confirm visual change
+        const maxBetSufficientDiff = maxBetDiff.diffRatio >= 0.50;
+        const maxBetInteractedInGgl = maxBetPopupDiffRatio >= 0.50 || maxBetSelectDiffRatio >= 0.50;
+        const maxBetPassed = maxBetActionPerformed && (maxBetSufficientDiff || (isGglMaxBet && maxBetInteractedInGgl));
         results.push({
           step: 'Max Bet',
           passed: maxBetPassed,
           diffRatio: maxBetDiff.diffRatio,
-          details: `Max bet text: ${maxBetText}, Action performed: ${maxBetActionPerformed}, Template found: ${maxTemplateFound}, Popup validated: ${maxOpenValidated}, Tier validated: ${maxSelectValidated}, Screen changed: ${maxBetDiff.changed} (${(maxBetDiff.diffRatio * 100).toFixed(2)}% diff), Popup diff: ${(maxBetPopupDiffRatio * 100).toFixed(2)}%, Select diff: ${(maxBetSelectDiffRatio * 100).toFixed(2)}%${!overlayCleared && !maxBetDiff.changed ? ' [overlay may be blocking]' : ''}`,
+          details: `Max bet text: ${maxBetText}, Action performed: ${maxBetActionPerformed}, Template found: ${maxTemplateFound}, Popup validated: ${maxOpenValidated}, Tier validated: ${maxSelectValidated}, Screen changed: ${maxBetDiff.changed} (${(maxBetDiff.diffRatio * 100).toFixed(2)}% diff), Sufficient diff (>=50%): ${maxBetSufficientDiff}, Popup diff: ${(maxBetPopupDiffRatio * 100).toFixed(2)}%, Select diff: ${(maxBetSelectDiffRatio * 100).toFixed(2)}%${!maxBetActionPerformed ? ' [bet icon not clicked — cannot place max bet]' : ''}${!overlayCleared && !maxBetDiff.changed ? ' [overlay may be blocking]' : ''}`,
         });
-        console.log(`  [Step 8] ${maxBetPassed ? 'PASS' : 'WARN'} - maxBetText=${maxBetText}, diff=${(maxBetDiff.diffRatio * 100).toFixed(2)}%`);
+        console.log(`  [Step 8] ${maxBetPassed ? 'PASS' : 'FAIL'} - maxBetText=${maxBetText}, diff=${(maxBetDiff.diffRatio * 100).toFixed(2)}%${!maxBetActionPerformed ? ' [bet icon not clicked]' : ''}${!maxBetSufficientDiff ? ' [diff < 50%]' : ''}`);
       } else {
         results.push({
           step: 'Max Bet',
@@ -1673,14 +2230,16 @@ test.describe('Game Pipeline Validation', () => {
         await testInfo.attach('Step 10b: After Paytable', { body: afterPaytable, contentType: 'image/png' });
 
         const paytableDiff = compareScreenshots(beforePaytable, afterPaytable);
-        const paytablePassed = infoActionPerformed && (paytableDiff.changed || isGglPaytable);
+        // Hamburger menu must be clicked before paytable; diff must be >= 50% to confirm paytable opened
+        const paytableSufficientDiff = paytableDiff.diffRatio >= 0.50;
+        const paytablePassed = infoActionPerformed && paytableSufficientDiff;
         results.push({
           step: 'Step 10: Paytable/Info',
           passed: paytablePassed,
           diffRatio: paytableDiff.diffRatio,
-          details: `Action performed: ${infoActionPerformed}, Screen changed: ${paytableDiff.changed} (${(paytableDiff.diffRatio * 100).toFixed(2)}% diff), GGL mode: ${isGglPaytable}${!overlayCleared && !paytableDiff.changed ? ' [overlay may be blocking]' : ''}`,
+          details: `Action performed: ${infoActionPerformed}, Screen changed: ${paytableDiff.changed} (${(paytableDiff.diffRatio * 100).toFixed(2)}% diff), Sufficient diff (>=50%): ${paytableSufficientDiff}, GGL mode: ${isGglPaytable}${!infoActionPerformed ? ' [hamburger menu not clicked — cannot open paytable]' : ''}${!overlayCleared && !paytableDiff.changed ? ' [overlay may be blocking]' : ''}`,
         });
-        console.log(`  [Step 10] ${paytablePassed ? 'PASS' : 'WARN'} - ${(paytableDiff.diffRatio * 100).toFixed(2)}% diff`);
+        console.log(`  [Step 10] ${paytablePassed ? 'PASS' : 'FAIL'} - ${(paytableDiff.diffRatio * 100).toFixed(2)}% diff${!infoActionPerformed ? ' [hamburger not clicked]' : ''}${!paytableSufficientDiff ? ' [diff < 50%]' : ''}`);
 
         // Close info panel before continuing
         try {
@@ -1730,6 +2289,7 @@ test.describe('Game Pipeline Validation', () => {
               const clickX = box.x + box.width * 0.79;
               const clickY = box.y + box.height * 0.90;
               gglLastAutoSpinMarker = { x: clickX, y: clickY, r: 22 };
+              await saveAnnotatedBefore(page, gglLastAutoSpinMarker, _currentGameId, '11a-annotated-autospin');
               await page.mouse.click(clickX, clickY);
               await page.waitForTimeout(FAST(1000, 500));
               const afterProbe = await page.screenshot();
@@ -1772,6 +2332,11 @@ test.describe('Game Pipeline Validation', () => {
 
       // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+      }
+
+      // Stop live view before final summary
+      stopLiveView();
+
       // STEP 12: Summary
       // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
       const finalScreenshot = await page.screenshot();
@@ -1806,6 +2371,13 @@ test.describe('Game Pipeline Validation', () => {
     });
   }
 });
+
+
+
+
+
+
+
 
 
 

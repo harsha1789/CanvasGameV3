@@ -38,8 +38,10 @@ nul
 
 # Build outputs
 dist/
+dist-package/
 build/
 *.tsbuildinfo
+tsconfig.build.json
 
 # HAR load test outputs
 har-files/

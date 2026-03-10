@@ -32,6 +32,168 @@ type PngImageLike = {
   data: Uint8Array;
 };
 
+// â"€â"€ Native WASM OpenCV matcher (replaces Python spawn) â"€â"€
+
+let cvInstance: any = null;
+let cvLoadAttempted = false;
+let cvLoadError: string | null = null;
+
+function shouldUseOpenCv(): boolean {
+  const mode = (process.env.PIPELINE_IMAGE_MATCHER || 'opencv').toLowerCase();
+  return mode !== 'builtin' && mode !== 'js';
+}
+
+function getCv(): any {
+  if (cvInstance) return cvInstance;
+  if (cvLoadAttempted) return null;
+  cvLoadAttempted = true;
+  try {
+    const { cv } = require('opencv-wasm');
+    cvInstance = cv;
+    return cvInstance;
+  } catch (err) {
+    cvLoadError = (err as Error).message || String(err);
+    console.warn(`[image-template] opencv-wasm unavailable, falling back to JS matcher: ${cvLoadError}`);
+    return null;
+  }
+}
+
+function pngToMat(cv: any, pngBuf: Buffer): any {
+  const png = PNG.sync.read(pngBuf);
+  const imgData = { data: new Uint8ClampedArray(png.data), width: png.width, height: png.height };
+  const rgba = cv.matFromImageData(imgData);
+  const bgr = new cv.Mat();
+  cv.cvtColor(rgba, bgr, cv.COLOR_RGBA2BGR);
+  rgba.delete();
+  return bgr;
+}
+
+function cropMat(cv: any, mat: any, region: TemplateMatchRegion): any {
+  const h = mat.rows;
+  const w = mat.cols;
+  const x0 = clamp(region.x0, 0, w - 1);
+  const y0 = clamp(region.y0, 0, h - 1);
+  const x1 = clamp(region.x1, x0 + 1, w);
+  const y1 = clamp(region.y1, y0 + 1, h);
+  return mat.roi(new cv.Rect(x0, y0, x1 - x0, y1 - y0));
+}
+
+function matchTemplateInRegion(
+  cv: any,
+  hayMat: any,
+  nedMat: any,
+  scales: number[],
+  region: TemplateMatchRegion
+): { x: number; y: number; width: number; height: number; score: number; scale: number; region: TemplateMatchRegion } | null {
+  const h = hayMat.rows;
+  const w = hayMat.cols;
+  const x0 = clamp(region.x0, 0, w - 1);
+  const y0 = clamp(region.y0, 0, h - 1);
+  const x1 = clamp(region.x1, x0 + 1, w);
+  const y1 = clamp(region.y1, y0 + 1, h);
+  const roi = hayMat.roi(new cv.Rect(x0, y0, x1 - x0, y1 - y0));
+
+  let best: any = null;
+  try {
+    for (const s of scales) {
+      const nw = Math.max(1, Math.round(nedMat.cols * s));
+      const nh = Math.max(1, Math.round(nedMat.rows * s));
+      if (nw > roi.cols || nh > roi.rows) continue;
+
+      const tpl = new cv.Mat();
+      const interp = s < 1 ? cv.INTER_AREA : cv.INTER_CUBIC;
+      cv.resize(nedMat, tpl, new cv.Size(nw, nh), 0, 0, interp);
+
+      const result = new cv.Mat();
+      const mask = new cv.Mat();
+      cv.matchTemplate(roi, tpl, result, cv.TM_CCOEFF_NORMED, mask);
+      const mmr = cv.minMaxLoc(result, mask);
+      const score = 1.0 - mmr.maxVal;
+
+      const cand = {
+        x: x0 + mmr.maxLoc.x,
+        y: y0 + mmr.maxLoc.y,
+        width: nw,
+        height: nh,
+        score,
+        scale: s,
+        region: { x0, y0, x1, y1 },
+      };
+      if (!best || cand.score < best.score) best = cand;
+
+      tpl.delete();
+      result.delete();
+      mask.delete();
+    }
+  } finally {
+    roi.delete();
+  }
+  return best;
+}
+
+function runOpenCvMatcher(params: {
+  mode: 'single' | 'multi' | 'robust';
+  haystackPng: Buffer;
+  needlePng: Buffer;
+  scales: number[];
+  region?: TemplateMatchRegion;
+  regions?: TemplateMatchRegion[];
+  maxScore: number;
+  relaxedMaxScore: number;
+}): TemplateMatchRobustResult | null {
+  const cv = getCv();
+  if (!cv) return null;
+
+  let hayMat: any = null;
+  let nedMat: any = null;
+  try {
+    hayMat = pngToMat(cv, params.haystackPng);
+    nedMat = pngToMat(cv, params.needlePng);
+    const h = hayMat.rows;
+    const w = hayMat.cols;
+
+    const regions: TemplateMatchRegion[] = params.regions && params.regions.length > 0
+      ? params.regions
+      : params.region
+        ? [params.region]
+        : [{ x0: 0, y0: 0, x1: w, y1: h }];
+
+    let best: any = null;
+    for (const region of regions) {
+      const cand = matchTemplateInRegion(cv, hayMat, nedMat, params.scales, region);
+      if (cand && (!best || cand.score < best.score)) best = cand;
+    }
+
+    if (!best) return null;
+    if (best.score > params.relaxedMaxScore) return null;
+
+    const confidence: 'high' | 'medium' | 'low' =
+      best.score <= params.maxScore ? 'high'
+        : best.score <= Math.min(params.relaxedMaxScore, 0.23) ? 'medium'
+          : 'low';
+
+    return {
+      x: best.x,
+      y: best.y,
+      width: best.width,
+      height: best.height,
+      score: best.score,
+      scale: best.scale,
+      region: best.region,
+      confidence,
+    };
+  } catch (err) {
+    if (!cvLoadError) {
+      cvLoadError = (err as Error).message || String(err);
+      console.warn(`[image-template] opencv-js matching error, falling back to JS matcher: ${cvLoadError}`);
+    }
+    return null;
+  } finally {
+    if (hayMat) hayMat.delete();
+    if (nedMat) nedMat.delete();
+  }
+}
+
 function clamp(n: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, n));
 }
@@ -67,7 +229,7 @@ function findTemplateMatchInternal(
   const step = Math.max(1, options.step ?? 2);
   const maxScore = options.maxScore ?? 0.14;
   const stopOnFirstGood = options.stopOnFirstGood ?? true;
-  const timeBudgetMs = Math.max(50, options.timeBudgetMs ?? 350);
+  const timeBudgetMs = Math.max(50, options.timeBudgetMs ?? 600);
 
   const rx0 = options.region ? clamp(options.region.x0, 0, hay.width - 1) : 0;
   const ry0 = options.region ? clamp(options.region.y0, 0, hay.height - 1) : 0;
@@ -125,6 +287,10 @@ function findTemplateMatchInternal(
         if (stopOnFirstGood && bestScore <= maxScore) {
           return { x: bestX, y: bestY, width: ned.width, height: ned.height, score: bestScore };
         }
+        // Ultra-high-confidence early exit: score so good no better match is realistic.
+        if (!stopOnFirstGood && bestScore <= 0.05) {
+          return { x: bestX, y: bestY, width: ned.width, height: ned.height, score: bestScore };
+        }
       }
     }
   }
@@ -143,7 +309,22 @@ export function findTemplateMatch(
   needlePng: Buffer,
   options: FindTemplateOptions = {}
 ): TemplateMatchResult | null {
-  return findTemplateMatchInternal(haystackPng, needlePng, { ...options, stopOnFirstGood: true });
+  const maxScore = options.maxScore ?? 0.14;
+  if (shouldUseOpenCv()) {
+    const res = runOpenCvMatcher({
+      mode: 'single',
+      haystackPng,
+      needlePng,
+      scales: [1],
+      region: options.region,
+      maxScore,
+      relaxedMaxScore: Math.max(maxScore, 0.26),
+    });
+    if (res && res.score <= maxScore) {
+      return { x: res.x, y: res.y, width: res.width, height: res.height, score: res.score };
+    }
+  }
+  return findTemplateMatchInternal(haystackPng, needlePng, { ...options, stopOnFirstGood: false });
 }
 
 /**
@@ -178,6 +359,21 @@ export function findTemplateMatchRobust(
   const maxScore = options.maxScore ?? 0.2;
   const relaxedMaxScore = options.relaxedMaxScore ?? 0.26;
   const timeBudgetMs = Math.max(200, options.timeBudgetMs ?? 1000);
+
+  if (shouldUseOpenCv()) {
+    const ocv = runOpenCvMatcher({
+      mode: 'robust',
+      haystackPng,
+      needlePng,
+      scales,
+      regions,
+      maxScore,
+      relaxedMaxScore,
+    });
+    if (ocv && ocv.score <= relaxedMaxScore) {
+      return ocv;
+    }
+  }
 
   let best: TemplateMatchRobustResult | null = null;
 
@@ -243,6 +439,22 @@ export function findTemplateMatchMultiScale(
 ): TemplateMatchResultWithScale | null {
   const uniqScales = Array.from(new Set((scales || []).filter(s => Number.isFinite(s) && s > 0)));
   if (uniqScales.length === 0) uniqScales.push(1);
+
+  const maxScore = options.maxScore ?? 0.14;
+  if (shouldUseOpenCv()) {
+    const ocv = runOpenCvMatcher({
+      mode: 'multi',
+      haystackPng,
+      needlePng,
+      scales: uniqScales,
+      region: options.region,
+      maxScore,
+      relaxedMaxScore: Math.max(maxScore, 0.26),
+    });
+    if (ocv && ocv.score <= maxScore) {
+      return { x: ocv.x, y: ocv.y, width: ocv.width, height: ocv.height, score: ocv.score, scale: ocv.scale };
+    }
+  }
 
   let best: TemplateMatchResultWithScale | null = null;
   for (const scale of uniqScales) {

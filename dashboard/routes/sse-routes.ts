@@ -13,26 +13,35 @@ progressEmitter.setMaxListeners(50);
 const router = Router();
 
 router.get('/events', (req: Request, res: Response) => {
+  // Disable response buffering at every layer (nginx, compression middleware, proxies)
   res.writeHead(200, {
     'Content-Type': 'text/event-stream',
-    'Cache-Control': 'no-cache',
+    'Cache-Control': 'no-cache, no-transform',
     'Connection': 'keep-alive',
     'X-Accel-Buffering': 'no',
+    'Access-Control-Allow-Origin': '*',
   });
+  res.flushHeaders();
+
+  // Helper: write + flush so port-forwarding proxies deliver immediately
+  const sendSSE = (data: string) => {
+    res.write(data);
+    if (typeof (res as any).flush === 'function') (res as any).flush();
+  };
 
   // Send initial connected event
-  res.write(`event: connected\ndata: ${JSON.stringify({ timestamp: Date.now() })}\n\n`);
+  sendSSE(`event: connected\ndata: ${JSON.stringify({ timestamp: Date.now() })}\n\n`);
 
   const onEvent = (event: DashboardEvent) => {
-    res.write(`event: ${event.type}\ndata: ${JSON.stringify(event.payload)}\n\n`);
+    sendSSE(`event: ${event.type}\ndata: ${JSON.stringify(event.payload)}\n\n`);
   };
 
   progressEmitter.on('progress', onEvent);
 
-  // Keep-alive ping every 30 seconds
+  // Keep-alive ping every 15 seconds (shorter interval for proxy compatibility)
   const keepAlive = setInterval(() => {
-    res.write(`:ping\n\n`);
-  }, 30000);
+    sendSSE(`:ping\n\n`);
+  }, 15000);
 
   req.on('close', () => {
     progressEmitter.off('progress', onEvent);
