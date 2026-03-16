@@ -192,8 +192,11 @@
 
       <!-- Manual Game Input -->
       <div class="section">
-        <h2>Add Game to Test</h2>
-        <div class="pt-manual-input">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h2 style="margin:0;">Add Game to Test</h2>
+          <button id="pt-add-game-toggle" class="btn small secondary">Collapse</button>
+        </div>
+        <div id="pt-add-game-body" class="pt-manual-input">
           <div class="pt-input-row" style="align-items:flex-end;">
             <div class="pt-input-group" style="flex:3;">
               <label for="pt-game-url">Game URL</label>
@@ -217,6 +220,7 @@
           <input type="hidden" id="pt-game-provider" value="">
         </div>
         <div id="pt-manual-queue" style="margin-top:10px;"></div>
+        </div>
       </div>
 
       <!-- Game Selection from Catalog (collapsible) -->
@@ -299,7 +303,11 @@
 
       <!-- Roboflow Config (collapsible) -->
       <div id="pt-roboflow-config" class="section" style="display:none;">
-        <h2 style="font-size:14px;margin-bottom:8px;">Roboflow Configuration</h2>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h2 style="margin:0;font-size:14px;">Roboflow Configuration</h2>
+          <button id="pt-roboflow-toggle" class="btn small secondary">Collapse</button>
+        </div>
+        <div id="pt-roboflow-body">
         <p style="font-size:11px;color:var(--text-dim);margin-bottom:10px;">Uses Roboflow hosted object detection to identify game UI elements. Provide your API key and model IDs from <a href="https://app.roboflow.com" target="_blank" style="color:var(--accent);">app.roboflow.com</a>.</p>
         <div class="pt-input-row" style="gap:10px;">
           <div class="pt-input-group" style="flex:2;">
@@ -325,11 +333,16 @@
           <p style="font-size:10px;color:var(--text-dim);margin:0;">When active, Roboflow runs after template matching fails and before Midscene AI. Results are tagged with provider: <code>roboflow</code>.</p>
           <button id="pt-roboflow-clear-saved" class="btn small secondary" title="Clear saved values and reload from .env" style="white-space:nowrap;font-size:10px;">Reset to .env</button>
         </div>
+        </div>
       </div>
 
       <!-- Vision AI Config (collapsible) -->
       <div id="pt-vision-config" class="section" style="display:none;">
-        <h2 style="font-size:14px;margin-bottom:8px;">Vision AI Configuration (Midscene.js)</h2>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h2 style="margin:0;font-size:14px;">Vision AI Configuration (Midscene.js)</h2>
+          <button id="pt-vision-toggle" class="btn small secondary">Collapse</button>
+        </div>
+        <div id="pt-vision-body">
         <p style="font-size:11px;color:var(--text-dim);margin-bottom:10px;">Uses multimodal AI to locate game UI elements by description. Requires a Gemini API key (free tier available at <a href="https://aistudio.google.com/apikey" target="_blank" style="color:var(--accent);">Google AI Studio</a>).</p>
         <div class="pt-input-row" style="gap:10px;">
           <div class="pt-input-group" style="flex:2;">
@@ -348,12 +361,16 @@
             </select>
           </div>
         </div>
+        </div>
       </div>
 
       <!-- Live View (full width, above logs) -->
       <div id="pt-live-view-panel" class="section pt-live-panel">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
           <h2 style="margin:0;font-size:14px;">Live View</h2>
+          <div style="display:flex;gap:4px;">
+            <button id="pt-live-view-toggle" class="btn small secondary">Collapse</button>
+          </div>
         </div>
         <div id="pt-live-view-frame" class="pt-live-view-frame">
           <img id="pt-live-view-img" src="" alt="Live browser view" style="max-width:100%;max-height:100%;border-radius:4px;display:none;">

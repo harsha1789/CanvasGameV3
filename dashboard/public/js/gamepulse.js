@@ -917,6 +917,34 @@ document.getElementById('pt-logs-clear')?.addEventListener('click', () => {
   if (output) output.innerHTML = '<span class="pt-log-line dim">Logs will appear here when a pipeline run starts...</span>';
 });
 
+['pt-add-game-toggle', 'pt-roboflow-toggle', 'pt-vision-toggle'].forEach(id => {
+  const bodyMap = { 'pt-add-game-toggle': 'pt-add-game-body', 'pt-roboflow-toggle': 'pt-roboflow-body', 'pt-vision-toggle': 'pt-vision-body' };
+  const bodyId = bodyMap[id];
+  document.getElementById(id)?.addEventListener('click', () => {
+    const body = document.getElementById(bodyId);
+    const btn = document.getElementById(id);
+    if (body.classList.contains('collapsed')) {
+      body.classList.remove('collapsed');
+      btn.textContent = 'Collapse';
+    } else {
+      body.classList.add('collapsed');
+      btn.textContent = 'Expand';
+    }
+  });
+});
+
+document.getElementById('pt-live-view-toggle')?.addEventListener('click', () => {
+  const frame = document.getElementById('pt-live-view-frame');
+  const btn = document.getElementById('pt-live-view-toggle');
+  if (frame.classList.contains('collapsed')) {
+    frame.classList.remove('collapsed');
+    btn.textContent = 'Collapse';
+  } else {
+    frame.classList.add('collapsed');
+    btn.textContent = 'Expand';
+  }
+});
+
 document.getElementById('pt-logs-toggle')?.addEventListener('click', () => {
   const container = document.getElementById('pt-logs-container');
   const btn = document.getElementById('pt-logs-toggle');

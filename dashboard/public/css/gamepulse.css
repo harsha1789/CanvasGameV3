@@ -407,10 +407,13 @@ details[open] summary { border-radius: 6px 6px 0 0; }
   flex: 1; max-height: 260px; overflow-y: auto;
   background: #0d1117; border-radius: 6px; padding: 10px 12px; margin: 0;
 }
+.pt-live-panel .pt-logs-container.collapsed { max-height: 0; padding: 0 12px; overflow: hidden; }
 .pt-live-view-frame {
   display: flex; align-items: center; justify-content: center;
   background: #0a0a0a; border-radius: 6px; padding: 10px; min-height: 340px;
 }
+.pt-live-view-frame.collapsed { max-height: 0; min-height: 0; padding: 0 10px; overflow: hidden; }
+#pt-add-game-body.collapsed, #pt-roboflow-body.collapsed, #pt-vision-body.collapsed { max-height: 0; overflow: hidden; padding: 0; }
 
 /* Action button row */
 .pt-actions { display: flex; gap: 8px; margin: 16px 0; flex-wrap: wrap; align-items: center; }

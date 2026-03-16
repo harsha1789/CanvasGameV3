@@ -699,9 +699,7 @@ router.post('/run', async (req: Request, res: Response) => {
         ROBOFLOW_MODEL_ID: roboflowConfig.modelId || '',
         ROBOFLOW_CLASSIFIER_MODEL_ID: roboflowConfig.classifierModelId || '',
         ROBOFLOW_WORKSPACE: roboflowConfig.workspace || '',
-        // UI model overrides spin model too; .env defaults apply only when not set
-        ...(roboflowConfig.modelId ? { ROBOFLOW_SPIN_MODEL_ID: roboflowConfig.modelId } : {}),
-        ...(roboflowConfig.apiKey ? { ROBOFLOW_SPIN_API_KEY: roboflowConfig.apiKey } : {}),
+        // Spin model uses its own dedicated API key & model from .env — do not override from UI
       } : {}),
     },
     stdio: ['ignore', 'pipe', 'pipe'],
